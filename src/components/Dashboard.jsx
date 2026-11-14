@@ -113,11 +113,11 @@ export default function Dashboard() {
 
   const dynamicCards = useMemo(() => {
     return getDynamicCards();
-  }, [getDynamicCards]);
+  }, [getDynamicCards, cards, expenses]);
 
   const unlistedCardReceipts = useMemo(() => {
     return getUnlistedCardReceipts ? getUnlistedCardReceipts() : [];
-  }, [getUnlistedCardReceipts]);
+  }, [getUnlistedCardReceipts, cards, expenses]);
 
   const {
     totalSaldos,

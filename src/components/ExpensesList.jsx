@@ -201,7 +201,7 @@ export default function ExpensesList() {
 
   const unlistedCardReceipts = useMemo(() => {
     return getUnlistedCardReceipts ? getUnlistedCardReceipts() : [];
-  }, [getUnlistedCardReceipts]);
+  }, [getUnlistedCardReceipts, cards, expenses]);
 
   const { dispCaixa, dispING } = useMemo(() => {
     const unlistedCaixa = unlistedCardReceipts.filter(r => r.entidad === 'CAIXABANK').reduce((s, r) => s + r.importe, 0);

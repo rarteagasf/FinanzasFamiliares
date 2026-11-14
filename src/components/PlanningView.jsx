@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 export default function PlanningView() {
   const {
     loans,
-    cards,
+    cards, expenses,
     addLoan,
     updateLoan,
     deleteLoan,
@@ -67,8 +67,8 @@ export default function PlanningView() {
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
 
   // Dynamic values (considering payments made in the current month)
-  const dynamicLoans = useMemo(() => getDynamicLoans(), [getDynamicLoans]);
-  const dynamicCards = useMemo(() => getDynamicCards(), [getDynamicCards]);
+  const dynamicLoans = useMemo(() => getDynamicLoans(), [getDynamicLoans, loans, expenses]);
+  const dynamicCards = useMemo(() => getDynamicCards(), [getDynamicCards, cards, expenses]);
 
   // Totals Loans
   const totalPrestamosCapital = dynamicLoans.reduce((acc, curr) => acc + curr.capital_inicial, 0);
