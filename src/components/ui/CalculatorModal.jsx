@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Calculator, Copy, CornerDownLeft, Download, X, Delete } from 'lucide-react';
-import { toast } from 'sonner';
+import { useState, useEffect, useCallback, useRef, useId } from 'react';
+import { Calculator, Copy, CornerDownLeft, Download, X, Delete, Check } from 'lucide-react';
 import { parseNum, normalizeDecimalInput, applyValueToInput } from '../../utils';
 import { useStore } from '../../store/useStore';
 
@@ -30,7 +29,7 @@ const getOpSymbol = (op) => {
   }
 };
 
-function CalculatorContent({ onClose, activeInputInfo }) {
+function CalculatorContent({ onClose, activeInputInfo, titleId }) {
   const getInitialDisplay = () => {
     if (activeInputInfo?.element && document.body.contains(activeInputInfo.element)) {
       const val = parseNum(normalizeDecimalInput(activeInputInfo.element.value));
@@ -46,6 +45,8 @@ function CalculatorContent({ onClose, activeInputInfo }) {
   const [equation, setEquation] = useState('');
   const [waitingForOperand, setWaitingForOperand] = useState(initialVal !== '0');
   const [hasCalculated, setHasCalculated] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [statusNote, setStatusNote] = useState('');
 
   const handleClear = useCallback(() => {
     setDisplay('0');
@@ -54,6 +55,7 @@ function CalculatorContent({ onClose, activeInputInfo }) {
     setEquation('');
     setWaitingForOperand(false);
     setHasCalculated(false);
+    setStatusNote('');
   }, []);
 
   const handleDigit = useCallback((digit) => {
@@ -148,22 +150,21 @@ function CalculatorContent({ onClose, activeInputInfo }) {
 
   const handleApplyToActiveInput = useCallback(() => {
     if (!activeInputInfo?.element || !document.body.contains(activeInputInfo.element)) {
-      toast.warning('No hay un campo numérico enfocado');
+      setStatusNote('No hay un campo numérico enfocado');
       return;
     }
     const currentNum = parseNum(normalizeDecimalInput(display));
     const success = applyValueToInput(activeInputInfo.element, currentNum);
     if (success) {
-      toast.success(`Resultado ${display} aplicado a "${activeInputInfo.label}"`);
       onClose();
     } else {
-      toast.error('No se pudo insertar en el campo');
+      setStatusNote('No se pudo insertar en el campo');
     }
   }, [activeInputInfo, display, onClose]);
 
   const handleLoadFromActiveInput = () => {
     if (!activeInputInfo?.element || !document.body.contains(activeInputInfo.element)) {
-      toast.warning('No se detecta ningún campo activo');
+      setStatusNote('No se detecta ningún campo activo');
       return;
     }
     const val = parseNum(normalizeDecimalInput(activeInputInfo.element.value));
@@ -173,16 +174,18 @@ function CalculatorContent({ onClose, activeInputInfo }) {
     setEquation('');
     setWaitingForOperand(false);
     setHasCalculated(false);
-    toast.info(`Valor ${formatDisplayNum(val)} cargado desde "${activeInputInfo.label}"`);
+    setStatusNote(`Valor cargado desde "${activeInputInfo.label}"`);
   };
 
   const handleCopy = () => {
     navigator.clipboard.writeText(display)
-      .then(() => toast.success('Resultado copiado al portapapeles'))
-      .catch(() => toast.error('Error al copiar al portapapeles'));
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      })
+      .catch(() => setStatusNote('Error al copiar al portapapeles'));
   };
 
-  // Manejo de teclado
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -217,9 +220,6 @@ function CalculatorContent({ onClose, activeInputInfo }) {
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         handleBackspace();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
       } else if (e.key.toLowerCase() === 'c') {
         e.preventDefault();
         handleClear();
@@ -228,41 +228,33 @@ function CalculatorContent({ onClose, activeInputInfo }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleDigit, handleDecimal, handleOperator, handlePercentage, handleEquals, handleBackspace, handleClear, handleApplyToActiveInput, hasCalculated, activeInputInfo, onClose]);
+  }, [handleDigit, handleDecimal, handleOperator, handlePercentage, handleEquals, handleBackspace, handleClear, handleApplyToActiveInput, hasCalculated, activeInputInfo]);
 
   const isInputAvailable = activeInputInfo?.element && document.body.contains(activeInputInfo.element);
 
   return (
-    <div 
+    <div
       className="modal-content calculator-modal-content"
       style={{
-        width: '100%',
-        maxWidth: '380px',
         padding: '1.25rem',
-        borderRadius: '16px',
-        background: 'var(--bg-card)',
-        border: '1px solid var(--border)',
-        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4)'
       }}
       onClick={e => e.stopPropagation()}
     >
-      {/* Cabecera */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, color: 'var(--text-main)', fontSize: '1.1rem' }}>
+        <h1 id={titleId} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, color: 'var(--text-main)', fontSize: '1.1rem', margin: 0 }}>
           <Calculator size={20} color="var(--primary)" />
           <span>Calculadora</span>
-        </div>
-        <button 
+        </h1>
+        <button
           type="button"
-          className="btn" 
+          className="modal-close"
           onClick={onClose}
-          style={{ padding: '0.25rem', background: 'transparent', color: 'var(--text-muted)' }}
+          aria-label="Cerrar calculadora"
         >
           <X size={20} />
         </button>
       </div>
 
-      {/* Barra de contexto del campo activo */}
       <div style={{
         background: 'var(--bg-main)',
         border: '1px solid var(--border)',
@@ -279,8 +271,8 @@ function CalculatorContent({ onClose, activeInputInfo }) {
           <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             Campo detectado
           </div>
-          <div style={{ 
-            color: isInputAvailable ? 'var(--text-main)' : 'var(--text-muted)', 
+          <div style={{
+            color: isInputAvailable ? 'var(--text-main)' : 'var(--text-muted)',
             fontWeight: 600,
             whiteSpace: 'nowrap',
             overflow: 'hidden',
@@ -315,7 +307,12 @@ function CalculatorContent({ onClose, activeInputInfo }) {
         )}
       </div>
 
-      {/* Pantalla / Display */}
+      {statusNote && (
+        <div role="status" style={{ fontSize: '0.75rem', color: 'var(--primary-text)', marginBottom: '0.5rem', textAlign: 'center', fontWeight: 500 }}>
+          {statusNote}
+        </div>
+      )}
+
       <div style={{
         background: 'var(--bg-main)',
         border: '1px solid var(--border)',
@@ -350,118 +347,62 @@ function CalculatorContent({ onClose, activeInputInfo }) {
         </div>
       </div>
 
-      {/* Teclado */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(4, 1fr)',
         gap: '0.5rem',
         marginBottom: '0.75rem'
       }}>
-        {/* Fila 1 */}
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', fontWeight: 700, color: 'var(--danger)', fontSize: '0.95rem' }}
-          onClick={handleClear}
-        >
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 700, color: 'var(--danger)', fontSize: '0.95rem' }} onClick={handleClear}>
           AC
         </button>
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          onClick={handleBackspace}
-          title="Borrar último dígito"
-        >
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center' }} onClick={handleBackspace} title="Borrar último dígito" aria-label="Borrar último dígito">
           <Delete size={18} />
         </button>
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', fontWeight: 600, fontSize: '1rem' }}
-          onClick={handlePercentage}
-        >
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1rem' }} onClick={handlePercentage}>
           %
         </button>
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }}
-          onClick={() => handleOperator('/')}
-        >
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('/')}>
           ÷
         </button>
 
-        {/* Fila 2 */}
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('7')}>7</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('8')}>8</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('9')}>9</button>
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', fontWeight: 600, fontSize: '1.1rem', background: 'var(--border)' }}
-          onClick={() => handleOperator('*')}
-        >
-          ×
-        </button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('7')}>7</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('8')}>8</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('9')}>9</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.1rem', background: 'var(--border)' }} onClick={() => handleOperator('*')}>×</button>
 
-        {/* Fila 3 */}
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('4')}>4</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('5')}>5</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('6')}>6</button>
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }}
-          onClick={() => handleOperator('-')}
-        >
-          −
-        </button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('4')}>4</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('5')}>5</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('6')}>6</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('-')}>−</button>
 
-        {/* Fila 4 */}
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('1')}>1</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('2')}>2</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('3')}>3</button>
-        <button 
-          type="button" 
-          className="btn btn-secondary" 
-          style={{ height: '44px', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }}
-          onClick={() => handleOperator('+')}
-        >
-          +
-        </button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('1')}>1</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('2')}>2</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('3')}>3</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('+')}>+</button>
 
-        {/* Fila 5 */}
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '0.95rem' }} onClick={handleToggleSign}>±</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem' }} onClick={() => handleDigit('0')}>0</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', fontSize: '1.1rem', fontWeight: 700 }} onClick={handleDecimal}>,</button>
-        <button 
-          type="button" 
-          className="btn btn-primary" 
-          style={{ height: '44px', fontWeight: 700, fontSize: '1.25rem' }}
-          onClick={handleEquals}
-        >
-          =
-        </button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '0.95rem' }} onClick={handleToggleSign}>±</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('0')}>0</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 700 }} onClick={handleDecimal}>,</button>
+        <button type="button" className="btn btn-primary" style={{ height: '44px', justifyContent: 'center', fontWeight: 700, fontSize: '1.25rem' }} onClick={handleEquals}>=</button>
       </div>
 
-      {/* Acciones inferiores */}
       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
         <button
           type="button"
           className="btn btn-secondary"
-          style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+          style={{ flex: 1, justifyContent: 'center', fontSize: '0.85rem' }}
           onClick={handleCopy}
           title="Copiar resultado al portapapeles"
         >
-          <Copy size={15} />
-          <span>Copiar</span>
+          {copied ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
+          <span>{copied ? 'Copiado' : 'Copiar'}</span>
         </button>
         {isInputAvailable && (
           <button
             type="button"
             className="btn btn-primary"
-            style={{ flex: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+            style={{ flex: 2, justifyContent: 'center', fontSize: '0.85rem' }}
             onClick={handleApplyToActiveInput}
           >
             <CornerDownLeft size={15} />
@@ -476,39 +417,67 @@ function CalculatorContent({ onClose, activeInputInfo }) {
 export default function CalculatorModal({ isOpen, onClose, activeInputInfo: propActiveInputInfo }) {
   const storeActiveInputInfo = useStore(state => state.activeInputInfo);
   const activeInputInfo = propActiveInputInfo || storeActiveInputInfo;
+  const dialogRef = useRef(null);
+  const pressedOutsideRef = useRef(false);
+  const titleId = useId();
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
     if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      const hasOtherModals = document.querySelector('.modal-overlay:not(.calculator-modal-overlay)');
-      if (!hasOtherModals) {
-        document.body.style.overflow = 'unset';
+      if (!dialog.open) {
+        dialog.showModal();
       }
+    } else if (dialog.open) {
+      dialog.close();
     }
-    return () => {
-      const hasOtherModals = document.querySelector('.modal-overlay:not(.calculator-modal-overlay)');
-      if (!hasOtherModals) {
-        document.body.style.overflow = 'unset';
-      }
-    };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  const isOutside = (e, dialog) => {
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
+  const handleDialogClose = () => {
+    if (dialogRef.current) {
+      dialogRef.current.returnValue = '';
+    }
+    if (isOpen) {
+      onClose?.();
+    }
+  };
 
   return (
-    <div 
-      className="modal-overlay calculator-modal-overlay" 
-      onClick={(e) => {
-        e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
+    <dialog
+      ref={dialogRef}
+      className="app-dialog calculator-dialog"
+      aria-labelledby={titleId}
+      onClose={handleDialogClose}
+      onPointerDown={(e) => {
+        if (!dialogRef.current) return;
+        pressedOutsideRef.current = isOutside(e, dialogRef.current);
       }}
-      style={{ zIndex: 1200 }}
+      onPointerUp={(e) => {
+        if (!dialogRef.current) return;
+        if (pressedOutsideRef.current && isOutside(e, dialogRef.current)) {
+          dialogRef.current.close();
+        }
+        pressedOutsideRef.current = false;
+      }}
     >
-      <CalculatorContent
-        onClose={onClose}
-        activeInputInfo={activeInputInfo}
-      />
-    </div>
+      {isOpen && (
+        <CalculatorContent
+          onClose={() => dialogRef.current?.close()}
+          activeInputInfo={activeInputInfo}
+          titleId={titleId}
+        />
+      )}
+    </dialog>
   );
 }

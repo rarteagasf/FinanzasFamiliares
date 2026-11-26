@@ -1,24 +1,42 @@
 import { useState, useMemo } from 'react';
 import { useStore } from '../store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { Plus, Trash2, Pencil, Calendar, CheckSquare, Square, AlertCircle, Clock, CheckCircle, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import Modal from './ui/Modal';
 import ExpenseFormModal from './ui/ExpenseFormModal';
-import { parseReminderForExpense, formatCurrency } from '../utils';
+import { parseReminderForExpense, formatCurrency, getLinkInfo } from '../utils';
 
 export default function RemindersView() {
-  const { reminders, addReminder, updateReminder, deleteReminder, addExpense, entities, loans, cards } = useStore();
-  
-  // Form states
+  const {
+    reminders,
+    addReminder,
+    updateReminder,
+    deleteReminder,
+    addExpense,
+    entities,
+    loans,
+    cards,
+  } = useStore(
+    useShallow(state => ({
+      reminders: state.reminders,
+      addReminder: state.addReminder,
+      updateReminder: state.updateReminder,
+      deleteReminder: state.deleteReminder,
+      addExpense: state.addExpense,
+      entities: state.entities,
+      loans: state.loans,
+      cards: state.cards,
+    }))
+  );
+
   const [texto, setTexto] = useState('');
   const [fechaLimite, setFechaLimite] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  
-  // Edit state
+
   const [editingReminder, setEditingReminder] = useState(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
 
-  // Transfer to Expense state
   const [transferReminder, setTransferReminder] = useState(null);
   const [transferInitialData, setTransferInitialData] = useState(null);
   const [isTransferExpenseModalOpen, setIsTransferExpenseModalOpen] = useState(false);
@@ -29,11 +47,10 @@ export default function RemindersView() {
     expenseAmount: 0
   });
 
-  // Confirmation State
-  const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: () => {} });
+  const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: async () => {} });
+  const [confirming, setConfirming] = useState(false);
 
-  // Filter state
-  const [filter, setFilter] = useState('pending'); // 'pending' | 'completed' | 'all'
+  const [filter, setFilter] = useState('pending');
 
   const todayStr = new Date().toISOString().split('T')[0];
 
@@ -42,19 +59,23 @@ export default function RemindersView() {
     if (!texto.trim()) return;
 
     setSubmitting(true);
-    const { error } = await addReminder({
+    const res = await addReminder({
       texto: texto.trim(),
       fecha_limite: fechaLimite ? fechaLimite : null,
       completado: false
     });
     setSubmitting(false);
 
-    if (!error) {
+    if (res?.savedLocally) {
+      toast.info('Recordatorio guardado en el dispositivo');
+      setTexto('');
+      setFechaLimite('');
+    } else if (!res?.error) {
       toast.success('Recordatorio añadido');
       setTexto('');
       setFechaLimite('');
     } else {
-      toast.error('Error al añadir: ' + error.message);
+      toast.error('Error al añadir: ' + res.error.message);
     }
   };
 
@@ -71,29 +92,32 @@ export default function RemindersView() {
     if (!editingReminder || !editingReminder.texto.trim()) return;
 
     setEditSubmitting(true);
-    const { error } = await updateReminder(editingReminder.id, {
+    const res = await updateReminder(editingReminder.id, {
       texto: editingReminder.texto.trim(),
       fecha_limite: editingReminder.fecha_limite ? editingReminder.fecha_limite : null
     });
     setEditSubmitting(false);
 
-    if (!error) {
+    if (res?.savedLocally) {
+      toast.info('Recordatorio actualizado en el dispositivo');
+      setEditingReminder(null);
+    } else if (!res?.error) {
       toast.success('Recordatorio actualizado');
       setEditingReminder(null);
     } else {
-      toast.error('Error al actualizar: ' + error.message);
+      toast.error('Error al actualizar: ' + res.error.message);
     }
   };
 
   const handleToggleComplete = async (reminder) => {
     const nextStatus = !reminder.completado;
-    const { error } = await updateReminder(reminder.id, { completado: nextStatus });
-    if (!error) {
+    const res = await updateReminder(reminder.id, { completado: nextStatus });
+    if (!res?.error) {
       if (nextStatus) {
         toast.success('¡Recordatorio completado!');
       }
     } else {
-      toast.error('Error al actualizar: ' + error.message);
+      toast.error('Error al actualizar: ' + res.error.message);
     }
   };
 
@@ -104,19 +128,46 @@ export default function RemindersView() {
       title: 'Confirmar eliminación',
       message: `¿Estás seguro de eliminar el recordatorio "${reminder?.texto || ''}"?`,
       onConfirm: async () => {
-        const { error } = await deleteReminder(id);
-        if (!error) {
+        const res = await deleteReminder(id);
+        if (res?.savedLocally) {
+          toast.info('Recordatorio eliminado localmente');
+        } else if (!res?.error) {
           toast.success('Recordatorio eliminado');
         } else {
-          toast.error('Error al eliminar: ' + error.message);
+          toast.error('Error al eliminar: ' + res.error.message);
         }
       }
     });
   };
 
-  // Transfer to Expense handlers
+  const { pendingCount, completedCount } = useMemo(() => {
+    let pending = 0;
+    let completed = 0;
+    for (const r of reminders) {
+      if (r.completado) completed++;
+      else pending++;
+    }
+    return { pendingCount: pending, completedCount: completed };
+  }, [reminders]);
+
+  const parsedMap = useMemo(() => {
+    const map = new Map();
+    for (const r of reminders) {
+      map.set(r.id, parseReminderForExpense(r, entities, loans, cards));
+    }
+    return map;
+  }, [reminders, entities, loans, cards]);
+
+  const filteredReminders = useMemo(() => {
+    return reminders.filter(r => {
+      if (filter === 'pending') return !r.completado;
+      if (filter === 'completed') return r.completado;
+      return true;
+    });
+  }, [reminders, filter]);
+
   const handleStartTransfer = (reminder) => {
-    const parsed = parseReminderForExpense(reminder, entities, loans, cards);
+    const parsed = parsedMap.get(reminder.id) || parseReminderForExpense(reminder, entities, loans, cards);
     setTransferReminder(reminder);
     setTransferInitialData(parsed);
     setIsTransferExpenseModalOpen(true);
@@ -139,7 +190,7 @@ export default function RemindersView() {
       setCompletionPrompt({
         isOpen: true,
         reminder: transferReminder,
-        expenseConcept: expenseData.concepto,
+        expenseConcept: getLinkInfo(expenseData.concepto).concept,
         expenseAmount: expenseData.importe
       });
     }
@@ -147,25 +198,16 @@ export default function RemindersView() {
 
   const handleConfirmCompleteReminder = async () => {
     if (completionPrompt.reminder) {
-      const { error } = await updateReminder(completionPrompt.reminder.id, { completado: true });
-      if (!error) {
+      const res = await updateReminder(completionPrompt.reminder.id, { completado: true });
+      if (!res?.error) {
         toast.success('Recordatorio marcado como completado');
       } else {
-        toast.error('Error al actualizar recordatorio: ' + error.message);
+        toast.error('Error al actualizar recordatorio: ' + res.error.message);
       }
     }
     setCompletionPrompt({ isOpen: false, reminder: null, expenseConcept: '', expenseAmount: 0 });
     setTransferReminder(null);
   };
-
-  // Filter reminders (memorizado)
-  const filteredReminders = useMemo(() => {
-    return reminders.filter(r => {
-      if (filter === 'pending') return !r.completado;
-      if (filter === 'completed') return r.completado;
-      return true;
-    });
-  }, [reminders, filter]);
 
   const getDueDateStatus = (reminder) => {
     if (reminder.completado || !reminder.fecha_limite) return 'none';
@@ -183,7 +225,6 @@ export default function RemindersView() {
   return (
     <div className="reminders-view" style={{ animation: 'slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }}>
       <div className="grid-2">
-        {/* Left Side: Create Reminder */}
         <div className="card">
           <h2 className="card-title">
             <CheckCircle size={20} color="var(--primary)" />
@@ -191,8 +232,9 @@ export default function RemindersView() {
           </h2>
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div className="form-group">
-              <label>¿Qué quieres recordar?</label>
+              <label htmlFor="rem-texto">¿Qué quieres recordar?</label>
               <textarea
+                id="rem-texto"
                 className="input"
                 style={{ width: '100%', minHeight: '80px', resize: 'vertical', padding: '0.75rem' }}
                 placeholder="Ej. Hacer transferencia a Ricardo por el alquiler..."
@@ -204,17 +246,16 @@ export default function RemindersView() {
             </div>
 
             <div className="form-group">
-              <label>Fecha límite (Opcional)</label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type="date"
-                  className="input"
-                  value={fechaLimite}
-                  onChange={e => setFechaLimite(e.target.value)}
-                  disabled={submitting}
-                  style={{ width: '100%' }}
-                />
-              </div>
+              <label htmlFor="rem-fecha">Fecha límite (Opcional)</label>
+              <input
+                id="rem-fecha"
+                type="date"
+                className="input"
+                value={fechaLimite}
+                onChange={e => setFechaLimite(e.target.value)}
+                disabled={submitting}
+                style={{ width: '100%' }}
+              />
             </div>
 
             <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '0.5rem' }} disabled={submitting}>
@@ -224,27 +265,29 @@ export default function RemindersView() {
           </form>
         </div>
 
-        {/* Right Side: List and Filters */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: '400px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <h2 className="card-title" style={{ margin: 0 }}>Mis Recordatorios</h2>
             <div className="nav-tabs" style={{ padding: '0.25rem', borderRadius: '8px' }}>
-              <button 
-                className={filter === 'pending' ? 'active' : ''} 
+              <button
+                type="button"
+                className={filter === 'pending' ? 'active' : ''}
                 onClick={() => setFilter('pending')}
                 style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
               >
-                Pendientes ({reminders.filter(r => !r.completado).length})
+                Pendientes ({pendingCount})
               </button>
-              <button 
-                className={filter === 'completed' ? 'active' : ''} 
+              <button
+                type="button"
+                className={filter === 'completed' ? 'active' : ''}
                 onClick={() => setFilter('completed')}
                 style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
               >
-                Completados ({reminders.filter(r => r.completado).length})
+                Completados ({completedCount})
               </button>
-              <button 
-                className={filter === 'all' ? 'active' : ''} 
+              <button
+                type="button"
+                className={filter === 'all' ? 'active' : ''}
                 onClick={() => setFilter('all')}
                 style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
               >
@@ -264,8 +307,8 @@ export default function RemindersView() {
                 const status = getDueDateStatus(reminder);
                 const isOverdue = status === 'overdue';
                 const isDueToday = status === 'today';
-                const parsedForExpense = parseReminderForExpense(reminder, entities, loans, cards);
-                const canTransfer = parsedForExpense.isFeasible;
+                const parsedForExpense = parsedMap.get(reminder.id);
+                const canTransfer = Boolean(parsedForExpense?.isFeasible);
 
                 let borderStyle = '1px solid var(--border)';
                 let backgroundStyle = 'var(--bg-main)';
@@ -304,8 +347,8 @@ export default function RemindersView() {
                       boxShadow: 'var(--shadow-sm)'
                     }}
                   >
-                    {/* Completion Checkbox */}
                     <button
+                      type="button"
                       onClick={() => handleToggleComplete(reminder)}
                       style={{
                         background: 'transparent',
@@ -316,11 +359,9 @@ export default function RemindersView() {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        transition: 'transform 0.1s ease',
                       }}
-                      onMouseDown={e => e.currentTarget.style.transform = 'scale(0.92)'}
-                      onMouseUp={e => e.currentTarget.style.transform = 'scale(1)'}
                       title={reminder.completado ? 'Marcar como pendiente' : 'Marcar como completado'}
+                      aria-label={reminder.completado ? 'Marcar como pendiente' : 'Marcar como completado'}
                     >
                       {reminder.completado ? (
                         <CheckSquare size={20} style={{ fill: 'rgba(16, 185, 129, 0.1)' }} />
@@ -329,7 +370,6 @@ export default function RemindersView() {
                       )}
                     </button>
 
-                    {/* Task Content */}
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: 0 }}>
                       <span style={{
                         fontSize: '0.925rem',
@@ -342,7 +382,6 @@ export default function RemindersView() {
                         {reminder.texto}
                       </span>
 
-                      {/* Due Date Indicator */}
                       {reminder.fecha_limite && (
                         <div style={{ display: 'flex', alignItems: 'center' }}>
                           <span style={{
@@ -355,7 +394,6 @@ export default function RemindersView() {
                             fontWeight: '600',
                             backgroundColor: dateBadgeBg,
                             color: dateBadgeColor,
-                            transition: 'all 0.2s'
                           }}>
                             {dateIcon}
                             <span>
@@ -367,17 +405,16 @@ export default function RemindersView() {
                       )}
                     </div>
 
-                    {/* Actions: Transfer to Expense, Edit & Delete */}
                     <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
                       {canTransfer && (
                         <button
+                          type="button"
                           className="btn"
                           onClick={() => handleStartTransfer(reminder)}
                           style={{
                             padding: '0.35rem 0.55rem',
                             background: 'rgba(79, 99, 103, 0.12)',
                             border: '1px solid rgba(79, 99, 103, 0.25)',
-                            cursor: 'pointer',
                             color: 'var(--primary-text)',
                             borderRadius: '6px',
                             display: 'inline-flex',
@@ -385,15 +422,6 @@ export default function RemindersView() {
                             gap: '0.35rem',
                             fontSize: '0.75rem',
                             fontWeight: 600,
-                            transition: 'all 0.2s'
-                          }}
-                          onMouseEnter={e => {
-                            e.currentTarget.style.background = 'var(--primary)';
-                            e.currentTarget.style.color = '#ffffff';
-                          }}
-                          onMouseLeave={e => {
-                            e.currentTarget.style.background = 'rgba(79, 99, 103, 0.12)';
-                            e.currentTarget.style.color = 'var(--primary-text)';
                           }}
                           title="Trasladar este recordatorio a un gasto"
                         >
@@ -403,45 +431,33 @@ export default function RemindersView() {
                       )}
 
                       <button
+                        type="button"
                         className="btn"
                         onClick={() => handleEditClick(reminder)}
                         style={{
                           padding: '0.35rem',
                           background: 'transparent',
-                          border: 'none',
-                          cursor: 'pointer',
                           color: 'var(--text-muted)',
                           borderRadius: '6px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'all 0.2s'
                         }}
-                        onMouseEnter={e => e.currentTarget.style.color = 'var(--primary)'}
-                        onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
                         title="Editar recordatorio"
+                        aria-label="Editar recordatorio"
                       >
                         <Pencil size={16} />
                       </button>
 
                       <button
+                        type="button"
                         className="btn"
                         onClick={() => handleDelete(reminder.id)}
                         style={{
                           padding: '0.35rem',
                           background: 'transparent',
-                          border: 'none',
-                          cursor: 'pointer',
                           color: 'var(--text-muted)',
                           borderRadius: '6px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'all 0.2s'
                         }}
-                        onMouseEnter={e => e.currentTarget.style.color = 'var(--danger)'}
-                        onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
                         title="Eliminar recordatorio"
+                        aria-label="Eliminar recordatorio"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -454,17 +470,17 @@ export default function RemindersView() {
         </div>
       </div>
 
-      {/* Modal Edición Recordatorio */}
-      <Modal 
-        isOpen={!!editingReminder} 
-        onClose={() => setEditingReminder(null)} 
+      <Modal
+        isOpen={Boolean(editingReminder)}
+        onClose={() => setEditingReminder(null)}
         title="Editar Recordatorio"
       >
         {editingReminder && (
           <form onSubmit={handleUpdateSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div className="form-group">
-              <label>¿Qué quieres recordar?</label>
+              <label htmlFor="edit-rem-texto">¿Qué quieres recordar?</label>
               <textarea
+                id="edit-rem-texto"
                 className="input"
                 style={{ width: '100%', minHeight: '80px', resize: 'vertical', padding: '0.75rem' }}
                 value={editingReminder.texto}
@@ -475,8 +491,9 @@ export default function RemindersView() {
             </div>
 
             <div className="form-group">
-              <label>Fecha límite (Opcional)</label>
+              <label htmlFor="edit-rem-fecha">Fecha límite (Opcional)</label>
               <input
+                id="edit-rem-fecha"
                 type="date"
                 className="input"
                 value={editingReminder.fecha_limite}
@@ -503,27 +520,34 @@ export default function RemindersView() {
         )}
       </Modal>
 
-      {/* Modal Confirmación Genérico */}
-      <Modal 
-        isOpen={confirmState.isOpen} 
-        onClose={() => setConfirmState(prev => ({ ...prev, isOpen: false }))} 
+      <Modal
+        isOpen={confirmState.isOpen}
+        onClose={() => !confirming && setConfirmState(prev => ({ ...prev, isOpen: false }))}
         title={confirmState.title || 'Confirmar Acción'}
       >
         <p style={{ marginBottom: '1.5rem', color: 'var(--text-main)' }}>{confirmState.message}</p>
         <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-          <button className="btn btn-secondary" onClick={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}>
+          <button className="btn btn-secondary" disabled={confirming} onClick={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}>
             Cancelar
           </button>
-          <button className="btn btn-primary" onClick={() => {
-            confirmState.onConfirm();
-            setConfirmState(prev => ({ ...prev, isOpen: false }));
-          }}>
-            Confirmar
+          <button
+            className="btn btn-primary"
+            disabled={confirming}
+            onClick={async () => {
+              try {
+                setConfirming(true);
+                await confirmState.onConfirm();
+              } finally {
+                setConfirming(false);
+                setConfirmState(prev => ({ ...prev, isOpen: false }));
+              }
+            }}
+          >
+            {confirming ? 'Procesando...' : 'Confirmar'}
           </button>
         </div>
       </Modal>
 
-      {/* Modal Formulario de Gasto (Unificado) */}
       <ExpenseFormModal
         isOpen={isTransferExpenseModalOpen}
         onClose={() => setIsTransferExpenseModalOpen(false)}
@@ -531,9 +555,9 @@ export default function RemindersView() {
         initialData={transferInitialData}
         title="Trasladar Recordatorio a Gasto"
         submitLabel="Registrar Gasto"
+        defaultFixed={false}
       />
 
-      {/* Modal Preguntar si Marcar Completado */}
       <Modal
         isOpen={completionPrompt.isOpen}
         onClose={() => setCompletionPrompt({ isOpen: false, reminder: null, expenseConcept: '', expenseAmount: 0 })}
@@ -561,7 +585,7 @@ export default function RemindersView() {
             </div>
           </div>
           <p style={{ marginBottom: '1.25rem', color: 'var(--text-main)', fontSize: '0.9rem' }}>
-            ¿Deseas marcar como <strong>completado</strong> el recordatorio <em>"{completionPrompt.reminder?.texto}"</em>?
+            ¿Deseas marcar como <strong>completado</strong> el recordatorio <em>&quot;{completionPrompt.reminder?.texto}&quot;</em>?
           </p>
           <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
             <button
@@ -581,7 +605,6 @@ export default function RemindersView() {
           </div>
         </div>
       </Modal>
-
     </div>
   );
 }

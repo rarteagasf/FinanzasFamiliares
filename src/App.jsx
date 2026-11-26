@@ -1,16 +1,33 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import Dashboard from './components/Dashboard';
-import ExpensesList from './components/ExpensesList';
-import PlanningView from './components/PlanningView';
-import AIChat from './components/AIChat';
-import RemindersView from './components/RemindersView';
-import { Wallet, PieChart, CalendarDays, CalendarPlus, History, Download, Upload, RotateCcw, MessageSquare, Bell, Calculator, PlusCircle } from 'lucide-react';
-import { normalizeDecimalInput, parseNum, getInputInfo } from './utils';
+import {
+  Wallet,
+  PieChart,
+  CalendarDays,
+  CalendarPlus,
+  History,
+  Download,
+  Upload,
+  RotateCcw,
+  MessageSquare,
+  Bell,
+  Calculator,
+  PlusCircle,
+  WifiOff,
+  RefreshCw,
+} from 'lucide-react';
+import { getInputInfo } from './utils';
 import { useStore } from './store/useStore';
+import { useShallow } from 'zustand/react/shallow';
 import { Toaster, toast } from 'sonner';
-import { globalStyles } from './stitches/globalStyles';
 import Modal from './components/ui/Modal';
-import CalculatorModal from './components/ui/CalculatorModal';
+import ExpenseFormModal from './components/ui/ExpenseFormModal';
+
+const ExpensesList = lazy(() => import('./components/ExpensesList'));
+const PlanningView = lazy(() => import('./components/PlanningView'));
+const AIChat = lazy(() => import('./components/AIChat'));
+const RemindersView = lazy(() => import('./components/RemindersView'));
+const CalculatorModal = lazy(() => import('./components/ui/CalculatorModal'));
 
 const getNextMonthName = (currentName) => {
   if (!currentName) return '';
@@ -18,23 +35,31 @@ const getNextMonthName = (currentName) => {
     'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
     'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
   ];
-  
+
   const parts = currentName.trim().split(/\s+/);
   if (parts.length < 2) return currentName + ' - Siguiente';
-  
+
   const currentMonthWord = parts[0];
   const currentYearWord = parts[1];
-  
+
   const capitalizedWord = currentMonthWord.charAt(0).toUpperCase() + currentMonthWord.slice(1).toLowerCase();
   const idx = monthNames.indexOf(capitalizedWord);
   if (idx === -1) return currentName + ' - Siguiente';
-  
+
   const nextIdx = (idx + 1) % 12;
   const yearNum = parseInt(currentYearWord, 10);
   const nextYear = nextIdx === 0 ? yearNum + 1 : yearNum;
-  
+
   return `${monthNames[nextIdx]} ${nextYear}`;
 };
+
+function ViewFallback() {
+  return (
+    <div className="card" style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
+      Cargando vista...
+    </div>
+  );
+}
 
 function App() {
   const {
@@ -45,41 +70,58 @@ function App() {
     fetchInitialData,
     fetchMonthData,
     loading,
+    isOffline,
+    pendingSyncCount,
+    isSyncing,
+    flushSyncQueue,
     exportAllData,
     importAllData,
     closeAndCreateMonth,
     revertMonthClose,
     reminders,
-    entities,
     addExpense,
     isCalculatorOpen,
     openCalculator,
     closeCalculator,
-    setActiveInputInfo
-  } = useStore();
+    setActiveInputInfo,
+  } = useStore(
+    useShallow(state => ({
+      activeTab: state.activeTab,
+      setActiveTab: state.setActiveTab,
+      months: state.months,
+      selectedMonthId: state.selectedMonthId,
+      fetchInitialData: state.fetchInitialData,
+      fetchMonthData: state.fetchMonthData,
+      loading: state.loading,
+      isOffline: state.isOffline,
+      pendingSyncCount: state.pendingSyncCount,
+      isSyncing: state.isSyncing,
+      flushSyncQueue: state.flushSyncQueue,
+      exportAllData: state.exportAllData,
+      importAllData: state.importAllData,
+      closeAndCreateMonth: state.closeAndCreateMonth,
+      revertMonthClose: state.revertMonthClose,
+      reminders: state.reminders,
+      addExpense: state.addExpense,
+      isCalculatorOpen: state.isCalculatorOpen,
+      openCalculator: state.openCalculator,
+      closeCalculator: state.closeCalculator,
+      setActiveInputInfo: state.setActiveInputInfo,
+    }))
+  );
+
   const fileInputRef = useRef(null);
   const hasNotifiedOverdueRef = useRef(false);
 
-  // Close/Create Month Modal States
   const [isCloseMonthModalOpen, setIsCloseMonthModalOpen] = useState(false);
   const [newMonthName, setNewMonthName] = useState('');
   const [closing, setClosing] = useState(false);
 
-  // Revert Month Close States
   const [isRevertModalOpen, setIsRevertModalOpen] = useState(false);
   const [reverting, setReverting] = useState(false);
 
-  // Quick Expense Modal States
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
-  const [quickExpenseData, setQuickExpenseData] = useState({
-    dia: new Date().getDate(),
-    concepto: '',
-    importe: '',
-    entidad: 'CAIXABANK',
-    estado: 'X'
-  });
 
-  // Atajo global de teclado para la calculadora (F2 o Alt+C)
   useEffect(() => {
     const handleGlobalKeyDown = (e) => {
       if (e.key === 'F2' || (e.altKey && (e.key === 'c' || e.key === 'C'))) {
@@ -97,7 +139,6 @@ function App() {
   }, [isCalculatorOpen, openCalculator, closeCalculator]);
 
   useEffect(() => {
-    globalStyles();
     fetchInitialData();
     try {
       if (window.screen && window.screen.orientation && window.screen.orientation.unlock) {
@@ -107,6 +148,17 @@ function App() {
       console.warn('Orientation unlock not supported:', err);
     }
 
+    const handleOnline = async () => {
+      const result = await flushSyncQueue();
+      if (result?.synced > 0) {
+        toast.success(`${result.synced} cambio(s) sincronizado(s) con el servidor`);
+      }
+    };
+
+    const handleOffline = () => {
+      useStore.setState({ isOffline: true });
+    };
+
     const handleWheel = (e) => {
       if (e.target instanceof HTMLInputElement && e.target.type === 'number') {
         e.target.blur();
@@ -114,14 +166,12 @@ function App() {
         document.activeElement.blur();
       }
     };
-    window.addEventListener('wheel', handleWheel, { passive: true });
 
     let focusedElement = null;
 
     const handleFocusIn = (e) => {
       const el = e.target;
 
-      // Actualizar campo activo de calculadora si aplica
       if (
         el instanceof HTMLInputElement &&
         !el.closest('.calculator-modal-content') &&
@@ -133,7 +183,6 @@ function App() {
         }
       }
 
-      // Auto-selección de texto
       if (
         (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
         !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'color', 'range'].includes(el.type) &&
@@ -146,7 +195,7 @@ function App() {
             try {
               el.select();
             } catch {
-              // Ignore unsupported input types or selection errors
+              // Ignore unsupported input types
             }
           }
         });
@@ -158,7 +207,7 @@ function App() {
         try {
           focusedElement.select();
         } catch {
-          // Ignore unsupported input types or selection errors
+          // Ignore unsupported input types
         }
         focusedElement = null;
       }
@@ -168,17 +217,22 @@ function App() {
       focusedElement = null;
     };
 
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('wheel', handleWheel, { passive: true });
     window.addEventListener('focusin', handleFocusIn);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('mousedown', handleMouseDown);
 
     return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('focusin', handleFocusIn);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('mousedown', handleMouseDown);
     };
-  }, [fetchInitialData, setActiveInputInfo]);
+  }, [fetchInitialData, flushSyncQueue, setActiveInputInfo]);
 
   useEffect(() => {
     if (!loading && !hasNotifiedOverdueRef.current) {
@@ -199,45 +253,27 @@ function App() {
 
   const pendingRemindersCount = reminders ? reminders.filter(r => !r.completado).length : 0;
 
-  const handleOpenQuickExpense = () => {
-    setQuickExpenseData({
-      dia: new Date().getDate(),
-      concepto: '',
-      importe: '',
-      entidad: entities?.[0]?.name || 'CAIXABANK',
-      estado: 'X'
-    });
-    setIsQuickExpenseOpen(true);
-  };
-
-  const handleSaveQuickExpense = async (e) => {
-    e.preventDefault();
-    if (!quickExpenseData.concepto.trim()) {
-      toast.error('El concepto es obligatorio');
-      return;
-    }
-    const num = parseNum(normalizeDecimalInput(quickExpenseData.importe));
-    if (isNaN(num) || num <= 0) {
-      toast.error('Introduce un importe válido');
-      return;
-    }
-
-    const res = await addExpense({
-      dia: Number(quickExpenseData.dia) || new Date().getDate(),
-      concepto: quickExpenseData.concepto.trim(),
-      importe: num,
-      entidad: quickExpenseData.entidad,
-      estado: quickExpenseData.estado
-    });
+  const handleSaveQuickExpense = async (preparedData) => {
+    const res = await addExpense(preparedData);
 
     if (res?.savedLocally) {
-      toast.info('Gasto registrado en el dispositivo');
+      toast.info('Gasto guardado localmente (se sincronizará al recuperar red)');
     } else if (!res?.error) {
       toast.success('Gasto registrado correctamente');
     } else {
       toast.error('Error al registrar gasto: ' + (res.error?.message || 'Error en el servidor'));
     }
     setIsQuickExpenseOpen(false);
+  };
+
+  const handleManualSync = async () => {
+    if (isSyncing) return;
+    const result = await flushSyncQueue();
+    if (result?.remaining === 0 && result?.synced > 0) {
+      toast.success(`${result.synced} cambio(s) sincronizado(s)`);
+    } else if (result?.remaining > 0) {
+      toast.warning(`Quedan ${result.remaining} cambio(s) pendientes de conexión`);
+    }
   };
 
   const handleMonthChange = (e) => {
@@ -270,10 +306,9 @@ function App() {
   };
 
   const selectedMonth = months.find(m => m.id === selectedMonthId);
-
-  // Find the most recently closed month to reopen
+  const sortedMonthsDesc = [...months].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const closedMonthToReopen = selectedMonth && selectedMonth.status === 'open'
-    ? months.find(m => m.status === 'closed')
+    ? sortedMonthsDesc.find(m => m.id !== selectedMonth.id && m.status === 'closed')
     : null;
 
   const openCloseMonthModal = () => {
@@ -325,15 +360,35 @@ function App() {
       <Toaster position="top-right" richColors />
       <header className="app-header">
         <div className="header-top">
-          <h1 className="app-title">
-            Finanzas Personales
-          </h1>
+          <div className="header-title-wrap">
+            <h1 className="app-title">Finanzas Personales</h1>
+            {isOffline && (
+              <span className="sync-status-pill offline" title="Trabajando con la caché local del dispositivo">
+                <WifiOff size={13} />
+                <span>Sin conexión</span>
+              </span>
+            )}
+            {pendingSyncCount > 0 && (
+              <button
+                type="button"
+                className="sync-status-pill pending"
+                onClick={handleManualSync}
+                disabled={isSyncing}
+                title="Pulsar para reintentar sincronización con Supabase"
+              >
+                <RefreshCw size={13} className={isSyncing ? 'spinner' : ''} />
+                <span>
+                  {isSyncing ? 'Sincronizando...' : `${pendingSyncCount} pendiente(s)`}
+                </span>
+              </button>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button className="btn btn-secondary" onClick={handleExport} title="Exportar datos">
-              <Upload size={16} />
-            </button>
-            <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} title="Importar datos">
+            <button className="btn btn-secondary" onClick={handleExport} title="Exportar copia JSON" aria-label="Exportar copia JSON">
               <Download size={16} />
+            </button>
+            <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} title="Importar copia JSON" aria-label="Importar copia JSON">
+              <Upload size={16} />
             </button>
             <input ref={fileInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleImport} />
             <button
@@ -352,6 +407,7 @@ function App() {
             <History size={16} />
             <select
               className="input"
+              aria-label="Seleccionar mes"
               value={selectedMonthId || ''}
               onChange={handleMonthChange}
             >
@@ -363,8 +419,8 @@ function App() {
             </select>
             {selectedMonth && selectedMonth.status === 'open' && (
               <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button 
-                  className="btn btn-primary" 
+                <button
+                  className="btn btn-primary"
                   onClick={openCloseMonthModal}
                   style={{ height: '38px', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                 >
@@ -372,8 +428,8 @@ function App() {
                   <span>Cerrar Mes</span>
                 </button>
                 {closedMonthToReopen && (
-                  <button 
-                    className="btn btn-danger" 
+                  <button
+                    className="btn btn-danger"
                     onClick={() => setIsRevertModalOpen(true)}
                     style={{ height: '38px', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                   >
@@ -384,7 +440,7 @@ function App() {
               </div>
             )}
           </div>
-          <div className="nav-tabs">
+          <nav className="nav-tabs" aria-label="Secciones principales">
             <button
               className={activeTab === 'dashboard' ? 'active' : ''}
               onClick={() => setActiveTab('dashboard')}
@@ -447,29 +503,32 @@ function App() {
               )}
               <span>{pendingRemindersCount === 1 ? 'Recordatorio' : 'Recordatorios'}</span>
             </button>
-          </div>
+          </nav>
         </div>
       </header>
 
       <main style={{ opacity: loading ? 0.5 : 1, transition: 'opacity 0.2s' }}>
         {activeTab === 'dashboard' && <Dashboard />}
-        {activeTab === 'expenses' && <ExpensesList />}
-        {activeTab === 'planning' && <PlanningView />}
-        {activeTab === 'aichat' && <AIChat />}
-        {activeTab === 'reminders' && <RemindersView />}
+        {activeTab !== 'dashboard' && (
+          <Suspense fallback={<ViewFallback />}>
+            {activeTab === 'expenses' && <ExpensesList />}
+            {activeTab === 'planning' && <PlanningView />}
+            {activeTab === 'aichat' && <AIChat />}
+            {activeTab === 'reminders' && <RemindersView />}
+          </Suspense>
+        )}
       </main>
 
-      {/* Modal Cierre de Mes */}
       <Modal isOpen={isCloseMonthModalOpen} onClose={() => setIsCloseMonthModalOpen(false)} title={`Cerrar ${selectedMonth?.name}`}>
         <form onSubmit={handleCloseMonth}>
           <p style={{ marginBottom: '1.25rem', color: 'var(--text-main)', fontSize: '0.9rem' }}>
             ¿Estás seguro de que deseas cerrar el mes de <strong>{selectedMonth?.name}</strong> y crear el nuevo mes de facturación?
           </p>
 
-          <div style={{ 
-            background: 'var(--bg-main)', 
-            padding: '0.75rem 1rem', 
-            borderRadius: '8px', 
+          <div style={{
+            background: 'var(--bg-main)',
+            padding: '0.75rem 1rem',
+            borderRadius: '8px',
             marginBottom: '1.25rem',
             fontSize: '0.85rem',
             color: 'var(--text-muted)',
@@ -477,19 +536,20 @@ function App() {
           }}>
             <ul style={{ paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
               <li>Los saldos actuales se traspasarán como saldos iniciales del nuevo mes.</li>
-              <li>Se duplicará la plantilla de gastos mensuales de todas las entidades.</li>
-              <li>Los estados de pago se resetearán a <strong>"Pendiente"</strong> (salvo los gastos "No aplica").</li>
+              <li>Se duplicarán únicamente los gastos marcados como <strong>Fijos</strong> (excluyendo puntuales, compras con tarjeta y préstamos liquidados).</li>
+              <li>Los estados de pago se resetearán a <strong>Pendiente</strong> (salvo los gastos &quot;No aplica&quot;).</li>
             </ul>
           </div>
 
           <div className="form-group">
-            <label>Nombre del Nuevo Mes</label>
-            <input 
-              type="text" 
-              className="input" 
-              value={newMonthName} 
-              onChange={e => setNewMonthName(e.target.value)} 
-              required 
+            <label htmlFor="new-month-name">Nombre del Nuevo Mes</label>
+            <input
+              id="new-month-name"
+              type="text"
+              className="input"
+              value={newMonthName}
+              onChange={e => setNewMonthName(e.target.value)}
+              required
               disabled={closing}
             />
           </div>
@@ -505,18 +565,17 @@ function App() {
         </form>
       </Modal>
 
-      {/* Modal Revertir Cierre */}
       <Modal isOpen={isRevertModalOpen} onClose={() => setIsRevertModalOpen(false)} title="Revertir Cierre de Mes">
         <div>
           <p style={{ marginBottom: '1.25rem', color: 'var(--text-main)', fontSize: '0.9rem' }}>
             ¿Estás seguro de que deseas eliminar el mes de <strong>{selectedMonth?.name}</strong> y volver a abrir <strong>{closedMonthToReopen?.name}</strong>?
           </p>
 
-          <div style={{ 
-            background: 'var(--btn-danger-bg)', 
+          <div style={{
+            background: 'var(--btn-danger-bg)',
             color: 'var(--danger)',
-            padding: '0.75rem 1rem', 
-            borderRadius: '8px', 
+            padding: '0.75rem 1rem',
+            borderRadius: '8px',
             marginBottom: '1.25rem',
             fontSize: '0.85rem',
             border: '1px solid var(--btn-danger-border)',
@@ -536,17 +595,19 @@ function App() {
         </div>
       </Modal>
 
-      {/* Modal Calculadora Básica */}
-      <CalculatorModal
-        isOpen={isCalculatorOpen}
-        onClose={closeCalculator}
-      />
+      <Suspense fallback={null}>
+        {isCalculatorOpen && (
+          <CalculatorModal
+            isOpen={isCalculatorOpen}
+            onClose={closeCalculator}
+          />
+        )}
+      </Suspense>
 
-      {/* Botón Flotante Permanente de Registro Diario (FAB) */}
       <button
         type="button"
         className="fab-quick-expense"
-        onClick={handleOpenQuickExpense}
+        onClick={() => setIsQuickExpenseOpen(true)}
         title="Registrar nuevo gasto"
         aria-label="Registrar ticket o nuevo gasto"
       >
@@ -554,108 +615,19 @@ function App() {
         <span>Registrar Gasto</span>
       </button>
 
-      {/* Modal Registro Rápido de Gasto */}
-      <Modal
+      <ExpenseFormModal
         isOpen={isQuickExpenseOpen}
         onClose={() => setIsQuickExpenseOpen(false)}
+        onSubmit={handleSaveQuickExpense}
         title="Registrar Nuevo Gasto"
-      >
-        <form onSubmit={handleSaveQuickExpense}>
-          <div className="form-group">
-            <label>Día del mes</label>
-            <input
-              type="number"
-              className="input"
-              value={quickExpenseData.dia}
-              onChange={e => setQuickExpenseData({ ...quickExpenseData, dia: parseInt(e.target.value, 10) || 1 })}
-              onWheel={e => e.target.blur()}
-              required
-              min="1"
-              max="31"
-            />
-          </div>
-          <div className="form-group">
-            <label>Concepto</label>
-            <input
-              type="text"
-              className="input"
-              value={quickExpenseData.concepto}
-              onChange={e => setQuickExpenseData({ ...quickExpenseData, concepto: e.target.value })}
-              placeholder="Ej: Compra Mercadona, Farmacia..."
-              required
-              autoFocus
-            />
-          </div>
-          <div className="form-group">
-            <label>Importe (€)</label>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <input
-                type="text"
-                inputMode="decimal"
-                className="input"
-                value={quickExpenseData.importe}
-                onChange={e => setQuickExpenseData({ ...quickExpenseData, importe: normalizeDecimalInput(e.target.value) })}
-                placeholder="0,00"
-                required
-                style={{ flex: 1 }}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={(e) => {
-                  const input = e.currentTarget.previousElementSibling;
-                  openCalculator(input);
-                }}
-                title="Calcular importe"
-                aria-label="Calcular importe"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 0.75rem', flexShrink: 0 }}
-              >
-                <Calculator size={18} />
-              </button>
-            </div>
-          </div>
-          <div className="form-group">
-            <label>Entidad</label>
-            <select
-              className="input"
-              value={quickExpenseData.entidad}
-              onChange={e => setQuickExpenseData({ ...quickExpenseData, entidad: e.target.value })}
-            >
-              {entities.map(ent => (
-                <option key={ent.id} value={ent.name}>{ent.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label>Estado</label>
-            <select
-              className="input"
-              value={quickExpenseData.estado}
-              onChange={e => setQuickExpenseData({ ...quickExpenseData, estado: e.target.value })}
-            >
-              <option value="X">Pendiente (No pagado)</option>
-              <option value="P">Pagado</option>
-              <option value="-">No aplica</option>
-            </select>
-          </div>
-          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setIsQuickExpenseOpen(false)}
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={{ backgroundColor: 'var(--fab-bg)', borderColor: 'var(--fab-bg)', color: '#ffffff' }}
-            >
-              Guardar Gasto
-            </button>
-          </div>
-        </form>
-      </Modal>
+        submitLabel="Guardar Gasto"
+        defaultFixed={false}
+        closedMonthWarning={
+          selectedMonth?.status === 'closed'
+            ? `Estás viendo el mes histórico "${selectedMonth.name}". El gasto se registrará dentro de ese mes.`
+            : null
+        }
+      />
     </div>
   );
 }

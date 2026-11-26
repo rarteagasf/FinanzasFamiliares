@@ -1,20 +1,19 @@
 import { useState, useRef, useEffect } from 'react';
 import { useStore } from '../store/useStore';
-import { Send, Bot, User, Sparkles, Loader2, Copy, Check, Pencil, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { Send, Bot, User, Sparkles, Loader2, Copy, Check, Pencil, X, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import { getLinkInfo, getCategoryInfo, getCardName, getCardEntity } from '../utils';
 
-// Helper to parse inline markdown (code, bold, italic, links, strikethrough)
 function parseInlineMarkdown(text) {
   if (!text) return '';
 
-  // Tokenize inline markdown elements by priority order
   const tokenRegex = /(`[^`]+`|\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|_[^_]+_|~~[^~]+~~|\[[^\]]+\]\([^)]+\))/g;
   const parts = text.split(tokenRegex);
 
   return parts.map((part, idx) => {
     if (!part) return null;
 
-    // Inline code: `...`
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
       return (
         <code
@@ -34,7 +33,6 @@ function parseInlineMarkdown(text) {
       );
     }
 
-    // Bold + Italic: ***...***
     if (part.startsWith('***') && part.endsWith('***') && part.length >= 6) {
       return (
         <strong key={idx}>
@@ -43,7 +41,6 @@ function parseInlineMarkdown(text) {
       );
     }
 
-    // Bold: **...** or __...__
     if ((part.startsWith('**') && part.endsWith('**') && part.length >= 4) ||
         (part.startsWith('__') && part.endsWith('__') && part.length >= 4)) {
       return (
@@ -53,7 +50,6 @@ function parseInlineMarkdown(text) {
       );
     }
 
-    // Italic: *...* or _..._
     if ((part.startsWith('*') && part.endsWith('*') && part.length >= 2) ||
         (part.startsWith('_') && part.endsWith('_') && part.length >= 2)) {
       return (
@@ -63,12 +59,10 @@ function parseInlineMarkdown(text) {
       );
     }
 
-    // Strikethrough: ~~...~~
     if (part.startsWith('~~') && part.endsWith('~~') && part.length >= 4) {
       return <del key={idx}>{parseInlineMarkdown(part.slice(2, -2))}</del>;
     }
 
-    // Link: [text](url)
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
       return (
@@ -102,7 +96,6 @@ function renderMarkdown(text) {
     const rawLine = lines[i];
     const line = rawLine.trim();
 
-    // 1. Fenced Code Blocks (```lang ... ```)
     if (line.startsWith('```')) {
       const lang = line.slice(3).trim();
       const codeLines = [];
@@ -125,7 +118,6 @@ function renderMarkdown(text) {
       continue;
     }
 
-    // 2. Blockquotes (> ... )
     if (line.startsWith('>')) {
       const quoteLines = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -144,7 +136,6 @@ function renderMarkdown(text) {
       continue;
     }
 
-    // 3. Markdown Tables (starts and ends with '|')
     if (line.startsWith('|') && line.endsWith('|')) {
       const tableLines = [];
       while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
@@ -155,7 +146,7 @@ function renderMarkdown(text) {
         const headerCells = tableLines[0].slice(1, -1).split('|').map(c => c.trim());
         const dataRows = [];
         for (let r = 1; r < tableLines.length; r++) {
-          if (/^\|[\s\-:|]+\|$/.test(tableLines[r])) continue; // separator row |---|---|
+          if (/^\|[\s\-:|]+\|$/.test(tableLines[r])) continue;
           dataRows.push(tableLines[r].slice(1, -1).split('|').map(c => c.trim()));
         }
 
@@ -185,7 +176,6 @@ function renderMarkdown(text) {
       }
     }
 
-    // 4. Headings (Levels 1 to 6)
     const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
@@ -233,7 +223,6 @@ function renderMarkdown(text) {
       continue;
     }
 
-    // 5. Unordered list (*, -, +)
     if (/^[*\-+]\s/.test(line)) {
       const items = [];
       const startIdx = i;
@@ -251,7 +240,6 @@ function renderMarkdown(text) {
       continue;
     }
 
-    // 6. Ordered list (1. 2. 3.)
     if (/^\d+\.\s/.test(line)) {
       const items = [];
       const startIdx = i;
@@ -269,21 +257,18 @@ function renderMarkdown(text) {
       continue;
     }
 
-    // 7. Horizontal line (---, ***, ___)
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
       elements.push(<hr key={`hr-${i}`} style={{ margin: '1rem 0', border: 'none', borderTop: '1px solid var(--border)' }} />);
       i++;
       continue;
     }
 
-    // 8. Blank line
     if (line === '') {
       elements.push(<div key={`empty-${i}`} style={{ height: '0.35rem' }} />);
       i++;
       continue;
     }
 
-    // 9. Standard paragraph
     elements.push(
       <p key={`p-${i}`} style={{ marginBottom: '0.65rem', lineHeight: '1.6', color: 'var(--text-main)' }}>
         {parseInlineMarkdown(rawLine)}
@@ -296,7 +281,12 @@ function renderMarkdown(text) {
 }
 
 export default function AIChat() {
-  const { exportAllData } = useStore();
+  const { exportAllData, dataVersion } = useStore(
+    useShallow(state => ({
+      exportAllData: state.exportAllData,
+      dataVersion: state.dataVersion,
+    }))
+  );
 
   const [messages, setMessages] = useState([
     {
@@ -309,8 +299,10 @@ export default function AIChat() {
   const [statusMessage, setStatusMessage] = useState('');
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [isModifyingPrompt, setIsModifyingPrompt] = useState(false);
+
   const chatEndRef = useRef(null);
   const inputRef = useRef(null);
+  const cachedDataRef = useRef({ version: -1, data: null });
 
   const scrollToBottom = () => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -320,14 +312,22 @@ export default function AIChat() {
     scrollToBottom();
   }, [messages, loading]);
 
-  const getFinanceContext = async () => {
+  const getFinanceContext = async (forceRefresh = false) => {
     try {
       setStatusMessage('Recopilando datos financieros...');
-      let data;
-      try {
-        data = await exportAllData();
-      } catch (fetchErr) {
-        console.warn('Fallo al exportar datos online para IA, usando caché:', fetchErr);
+      let data = null;
+
+      if (!forceRefresh && cachedDataRef.current.version === dataVersion && cachedDataRef.current.data) {
+        data = cachedDataRef.current.data;
+      } else {
+        try {
+          data = await exportAllData();
+          if (data && data.months && data.months.length > 0) {
+            cachedDataRef.current = { version: dataVersion, data };
+          }
+        } catch (fetchErr) {
+          console.warn('Fallo al exportar datos online para IA, usando caché:', fetchErr);
+        }
       }
 
       if (!data || !data.months || data.months.length === 0) {
@@ -345,34 +345,32 @@ export default function AIChat() {
         monthsMap[m.id] = m;
       });
 
-      // 1. Months list
       const monthsList = (data.months || [])
         .map(m => `${m.name} (${m.status === 'open' ? 'Actual' : 'Cerrado'})`)
         .join(', ');
 
-      // 2. Balances summary
       const balancesList = (data.balances || []).map(b => {
         const mName = monthsMap[b.month_id]?.name || 'Mes';
         return `- ${mName}: CaixaBank ${b.caixabank}€ | ING Nómina ${b.ing_nomina}€ | ING Naranja ${b.ing_naranja}€ | Hucha ${b.hucha}€`;
       }).join('\n');
 
-      // 3. Loans summary
       const loansList = (data.loans || []).map(l => {
         return `- ${l.entidad}: Pendiente ${l.pendiente}€ | Cuota ${l.cuota}€/mes | Faltan ${l.faltan} cuotas | Total ${l.total_a_pagar}€ | Interés ${l.interes}%`;
       }).join('\n');
 
-      // 4. Cards summary
       const cardsList = (data.cards || []).map(c => {
-        return `- ${c.tarjeta}: Crédito ${c.credito}€ | Próx. Recibo ${c.cuota}€ | Pendiente ${c.pendiente}€ | Disponible ${c.disponible}€`;
+        return `- ${getCardName(c)} (${getCardEntity(c)}): Crédito ${c.credito}€ | Próx. Recibo ${c.cuota}€ | Pendiente ${c.pendiente}€ | Disponible ${c.disponible}€`;
       }).join('\n');
 
-      // 5. Expenses summary (compact pipe-delimited format, capped at 120 items to optimize token usage)
       const allExpenses = [...(data.expenses || [])].reverse();
       const cappedExpenses = allExpenses.slice(0, 120);
       const expensesList = cappedExpenses.map(e => {
         const mName = monthsMap[e.month_id]?.name || '-';
         const st = e.estado === 'P' ? 'Pagado' : e.estado === 'X' ? 'Pendiente' : 'N/A';
-        return `${mName} | Día ${e.dia} | ${e.concepto} | ${e.importe}€ | ${e.entidad} | ${st}`;
+        const meta = getLinkInfo(e.concepto);
+        const catLabel = getCategoryInfo(meta.category).label;
+        const kindTag = meta.chargeCardId ? ' [Compra tarjeta]' : meta.isFixed ? '' : ' [Puntual]';
+        return `${mName} | Día ${e.dia} | ${meta.concept}${kindTag} | ${catLabel} | ${e.importe}€ | ${e.entidad} | ${st}`;
       }).join('\n');
 
       const truncatedNotice = allExpenses.length > 120
@@ -393,12 +391,19 @@ ${loansList || 'Sin préstamos'}
 ### TARJETAS DE CRÉDITO:
 ${cardsList || 'Sin tarjetas'}
 
-### GASTOS REGISTRADOS (Mes | Día | Concepto | Importe | Estado):
+### GASTOS REGISTRADOS (Mes | Día | Concepto | Categoría | Importe | Entidad | Estado):
 ${expensesList || 'Sin gastos'}${truncatedNotice}`;
     } catch (err) {
       console.error('Error al generar contexto financiero:', err);
       return '';
     }
+  };
+
+  const handleRefreshContext = async () => {
+    cachedDataRef.current = { version: -1, data: null };
+    await getFinanceContext(true);
+    setStatusMessage('');
+    toast.success('Contexto financiero actualizado');
   };
 
   const handleSend = async (e) => {
@@ -418,7 +423,7 @@ ${expensesList || 'Sin gastos'}${truncatedNotice}`;
       const systemPrompt = `Eres un asistente de finanzas personales inteligente, analítico y servicial. Tienes acceso completo a la base de datos de finanzas familiares.
 
 DIRECTRICES DE PRESENTACIÓN Y LEGIBILIDAD (MUY IMPORTANTE):
-1. Estructura tu respuesta con encabezados claros '### ' para cada área temática (ej.: ### 💰 Resumen General, ### 🏦 Cuentas y Saldos, ### 💳 Préstamos y Deudas, ### 💡 Diagnóstico).
+1. Estructura tu respuesta con encabezados claros '### ' para cada área temática (ej.: ### Resumen General, ### Cuentas y Saldos, ### Préstamos y Deudas, ### Diagnóstico).
 2. Usa viñetas limpias (- ) destacando siempre en negrita el concepto y la cifra (ej.: - **Saldo Total**: 17.797,65 €).
 3. Si utilizas tablas Markdown, hazlas sencillas y directas (| Concepto | Importe | Estado |). No introduzcas párrafos largos dentro de las celdas; utiliza viñetas explicativas debajo.
 4. Deja espacios limpios entre apartados para que el análisis sea claro, estético y fácil de escanear a primera vista.
@@ -428,15 +433,13 @@ ${financeText}
 Instrucciones de análisis y cálculo:
 1. Responde siempre en español con precisión profesional.
 2. Si te preguntan sobre totales, sumas o cálculos, hazlos con exactitud matemática basándote en los datos recibidos.
-3. En el detalle de gastos: "Pendiente" significa que el gasto está planificado pero no se ha cobrado todavía de la cuenta. "Pagado" significa que ya se ha deducido.
+3. En el detalle de gastos: "Pendiente" significa que el gasto está planificado pero no se ha cobrado todavía de la cuenta. "Pagado" significa que ya se ha deducido. Las compras marcadas como [Compra tarjeta] incrementan la deuda de la tarjeta correspondiente y se liquidan mediante su recibo.
 4. Recomienda consejos útiles de ahorro, optimización de presupuesto o alertas sobre endeudamiento según los datos.`;
 
-      // Historial limpio (últimos 4 mensajes)
       const cleanHistory = messages
         .filter(msg => msg.role !== 'system' && !msg.content.startsWith('❌') && !msg.content.startsWith('⚠️'))
         .slice(-4);
 
-      // Llamada al endpoint proxy seguro en Vercel
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: {
@@ -460,7 +463,7 @@ Instrucciones de análisis y cálculo:
       let assistantMessage = data?.content || 'No he recibido respuesta del asistente de IA.';
 
       if (data?.fallbackUsed) {
-        assistantMessage = `> ⚡ *Respuesta generada automáticamente a través del motor de respaldo (${data.provider}) para no hacerte esperar.*\n\n` + assistantMessage;
+        assistantMessage = `> *Respuesta generada automáticamente a través del motor de respaldo (${data.provider}) para no hacerte esperar.*\n\n` + assistantMessage;
       }
 
       setMessages(prev => [...prev, { role: 'assistant', content: assistantMessage }]);
@@ -542,9 +545,21 @@ Instrucciones de análisis y cálculo:
               </span>
             </div>
           </div>
-          <div className="chat-badge" title="Servicio de IA activo y centralizado en Vercel">
-            <Sparkles size={14} />
-            <span>IA Automática</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="chat-settings-btn"
+              onClick={handleRefreshContext}
+              title="Actualizar contexto financiero"
+              aria-label="Actualizar contexto financiero"
+              disabled={loading}
+            >
+              <RefreshCw size={15} />
+            </button>
+            <div className="chat-badge" title="Servicio de IA activo y centralizado en Vercel">
+              <Sparkles size={14} />
+              <span>IA Automática</span>
+            </div>
           </div>
         </div>
 
@@ -618,17 +633,17 @@ Instrucciones de análisis y cálculo:
           <div className="quick-questions">
             <h4>Preguntas sugeridas:</h4>
             <div className="quick-grid">
-              <button className="quick-btn" onClick={() => handleQuickQuestion('¿Cuál es mi situación financiera actual? Hazme un resumen.')}>
-                📊 Situación actual
+              <button type="button" className="quick-btn" onClick={() => handleQuickQuestion('¿Cuál es mi situación financiera actual? Hazme un resumen.')}>
+                Situación actual
               </button>
-              <button className="quick-btn" onClick={() => handleQuickQuestion('¿Cuáles son mis gastos más altos este mes?')}>
-                💸 Gastos más altos
+              <button type="button" className="quick-btn" onClick={() => handleQuickQuestion('¿Cuáles son mis gastos más altos este mes?')}>
+                Gastos más altos
               </button>
-              <button className="quick-btn" onClick={() => handleQuickQuestion('¿Cuánto debo en préstamos y cuánto pago al mes?')}>
-                🏦 Detalle de préstamos
+              <button type="button" className="quick-btn" onClick={() => handleQuickQuestion('¿Cuánto debo en préstamos y cuánto pago al mes?')}>
+                Detalle de préstamos
               </button>
-              <button className="quick-btn" onClick={() => handleQuickQuestion('Dame 3 consejos de ahorro basados en mis datos.')}>
-                💡 Consejos de ahorro
+              <button type="button" className="quick-btn" onClick={() => handleQuickQuestion('Dame 3 consejos de ahorro basados en mis datos.')}>
+                Consejos de ahorro
               </button>
             </div>
           </div>
@@ -657,7 +672,8 @@ Instrucciones de análisis y cálculo:
             ref={inputRef}
             type="text"
             className="input chat-input"
-            placeholder={isModifyingPrompt ? "Modifica tu prompt aquí y pulsa Enviar..." : "Haz una pregunta sobre tus finanzas..."}
+            aria-label="Pregunta para el asistente de IA"
+            placeholder={isModifyingPrompt ? 'Modifica tu prompt aquí y pulsa Enviar...' : 'Haz una pregunta sobre tus finanzas...'}
             value={input}
             onChange={e => setInput(e.target.value)}
             disabled={loading}
@@ -666,7 +682,8 @@ Instrucciones de análisis y cálculo:
             type="submit"
             className="btn btn-primary send-btn"
             disabled={loading || !input.trim()}
-            title={isModifyingPrompt ? "Enviar prompt modificado" : "Enviar"}
+            title={isModifyingPrompt ? 'Enviar prompt modificado' : 'Enviar'}
+            aria-label="Enviar mensaje"
           >
             <Send size={18} />
           </button>

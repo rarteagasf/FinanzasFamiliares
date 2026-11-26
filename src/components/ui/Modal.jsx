@@ -1,62 +1,105 @@
 import { X, Calculator } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useStore } from '../../store/useStore';
 
-export default function Modal({ isOpen, onClose, title, children, closeOnOverlayClick = false, showCalculator = true }) {
+export default function Modal({
+  isOpen,
+  onClose,
+  title,
+  children,
+  closeOnOverlayClick = false,
+  showCalculator = true,
+}) {
   const openCalculator = useStore(state => state.openCalculator);
+  const dialogRef = useRef(null);
+  const pressedOutsideRef = useRef(false);
+  const titleId = useId();
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
     if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      const hasOtherModals = document.querySelector('.modal-overlay');
-      if (!hasOtherModals) {
-        document.body.style.overflow = 'unset';
+      if (!dialog.open) {
+        dialog.showModal();
       }
+    } else if (dialog.open) {
+      dialog.close();
     }
-    return () => {
-      const hasOtherModals = document.querySelector('.modal-overlay');
-      if (!hasOtherModals) {
-        document.body.style.overflow = 'unset';
-      }
-    };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  const isOutside = (e, dialog) => {
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
 
-  const handleOverlayClick = (e) => {
-    if (closeOnOverlayClick && e.target === e.currentTarget) {
-      onClose();
+  const handlePointerDown = (e) => {
+    if (!closeOnOverlayClick || !dialogRef.current) return;
+    pressedOutsideRef.current = isOutside(e, dialogRef.current);
+  };
+
+  const handlePointerUp = (e) => {
+    if (!closeOnOverlayClick || !dialogRef.current) return;
+    if (pressedOutsideRef.current && isOutside(e, dialogRef.current)) {
+      dialogRef.current.close();
+    }
+    pressedOutsideRef.current = false;
+  };
+
+  const handleDialogClose = () => {
+    if (dialogRef.current) {
+      dialogRef.current.returnValue = '';
+    }
+    if (isOpen) {
+      onClose?.();
     }
   };
 
   return (
-    <div className="modal-overlay" onClick={handleOverlayClick}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2 className="modal-title">{title}</h2>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {showCalculator && (
+    <dialog
+      ref={dialogRef}
+      className="app-dialog"
+      aria-labelledby={titleId}
+      onClose={handleDialogClose}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+    >
+      {isOpen && (
+        <div className="modal-content" onClick={e => e.stopPropagation()}>
+          <div className="modal-header">
+            <h1 id={titleId} className="modal-title">{title}</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              {showCalculator && (
+                <button
+                  className="modal-close"
+                  onClick={() => openCalculator()}
+                  type="button"
+                  title="Calculadora (F2)"
+                  aria-label="Abrir calculadora"
+                >
+                  <Calculator size={18} />
+                </button>
+              )}
               <button
                 className="modal-close"
-                onClick={() => openCalculator()}
+                onClick={() => dialogRef.current?.close()}
                 type="button"
-                title="Calculadora"
-                aria-label="Abrir calculadora"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                aria-label="Cerrar"
               >
-                <Calculator size={18} />
+                <X size={20} />
               </button>
-            )}
-            <button className="modal-close" onClick={onClose} type="button" aria-label="Cerrar">
-              <X size={20} />
-            </button>
+            </div>
+          </div>
+          <div className="modal-body">
+            {children}
           </div>
         </div>
-        <div className="modal-body">
-          {children}
-        </div>
-      </div>
-    </div>
+      )}
+    </dialog>
   );
 }

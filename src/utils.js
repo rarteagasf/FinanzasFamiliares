@@ -1,3 +1,71 @@
+export const EXPENSE_CATEGORIES = [
+  { id: 'vivienda', label: 'Vivienda y Hogar', color: '#4F6367' },
+  { id: 'suministros', label: 'Suministros y Telecom.', color: '#3D5961' },
+  { id: 'alimentacion', label: 'Alimentación', color: '#4B6F46' },
+  { id: 'transporte', label: 'Vehículo y Transporte', color: '#9E6E22' },
+  { id: 'financiero', label: 'Préstamos y Tarjetas', color: '#BA5E42' },
+  { id: 'suscripciones', label: 'Suscripciones y Digital', color: '#5F7477' },
+  { id: 'salud', label: 'Salud y Seguros', color: '#364E55' },
+  { id: 'ocio', label: 'Ocio y Familia', color: '#B35B37' },
+  { id: 'otros', label: 'Otros / Imprevistos', color: '#7D6B58' },
+];
+
+const CATEGORY_IDS = new Set(EXPENSE_CATEGORIES.map(c => c.id));
+
+const TAG_REGEX = /\s*\[(?:loan|card|charge|cat):[^\]]+\]|\s*\[(?:once|fixed)\]/g;
+
+export function safeUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function getCategoryInfo(categoryId) {
+  return EXPENSE_CATEGORIES.find(c => c.id === categoryId) || EXPENSE_CATEGORIES[EXPENSE_CATEGORIES.length - 1];
+}
+
+export function inferExpenseCategory(concept, meta = {}) {
+  if (meta.loanId || meta.cardId) {
+    return 'financiero';
+  }
+  const norm = String(concept || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+  if (/(alquiler|comunidad|piso|hipoteca|ibi|basuras|hogar|ikea|ferreteria|mueble)/.test(norm)) {
+    return 'vivienda';
+  }
+  if (/(endesa|luz|gas|agua|o2|telefonica|movistar|vodafone|orange|digi|movil|fibra|internet)/.test(norm)) {
+    return 'suministros';
+  }
+  if (/(mercadona|super|supermercado|lidl|aldi|consum|dia\b|compra|fruta|carniceria|pescaderia|panaderia|alimentacion)/.test(norm)) {
+    return 'alimentacion';
+  }
+  if (/(coche|itv|toyota|tren|renfe|metro|bus|gasolina|repsol|cepsa|taller|linea directa|revision coche|parking|peaje)/.test(norm)) {
+    return 'transporte';
+  }
+  if (/(spotify|hbo|netflix|amazon prime|prime|google one|microsoft|luminar|anylist|apple|icloud|youtube|disney|suscripcion)/.test(norm)) {
+    return 'suscripciones';
+  }
+  if (/(gimnasio|farmacia|medico|clinica|dentista|alianza|seguro vida|seguro medico|salud|optica)/.test(norm)) {
+    return 'salud';
+  }
+  if (/(paga|ropa|zapatos|restaurante|bar|cafe|cine|ocio|regalo|juguete|peluqueria|vacaciones|hotel|viaje)/.test(norm)) {
+    return 'ocio';
+  }
+  if (/(prestamo|visa|mastercard|carrefour|retenido|credito|recibo tarjeta|comision|banco)/.test(norm)) {
+    return 'financiero';
+  }
+  return 'otros';
+}
+
 export function parseNum(value) {
   if (value === '' || value === null || value === undefined) return 0;
   const str = String(value).replace(',', '.');
@@ -37,7 +105,6 @@ export function formatShortDate(dateStr) {
 export function formatCurrency(value) {
   const num = Number(value);
   if (isNaN(num)) return '0,00 €';
-  // Formateo manual para garantizar separador de miles (.) y decimal (,) en español
   const fixed = Math.abs(num).toFixed(2);
   const [intPart, decPart] = fixed.split('.');
   const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
@@ -69,43 +136,124 @@ export function onNumKeyDown(e) {
 }
 
 export function getLinkInfo(concepto) {
-  if (!concepto) return { concept: '', loanId: null, cardId: null };
-  const loanMatch = concepto.match(/\s*\[loan:([^\]]+)\]/);
-  if (loanMatch) {
+  if (!concepto) {
     return {
-      concept: concepto.replace(/\s*\[loan:([^\]]+)\]/, '').trim(),
-      loanId: loanMatch[1],
-      cardId: null
-    };
-  }
-  const cardMatch = concepto.match(/\s*\[card:([^\]]+)\]/);
-  if (cardMatch) {
-    return {
-      concept: concepto.replace(/\s*\[card:([^\]]+)\]/, '').trim(),
+      concept: '',
       loanId: null,
-      cardId: cardMatch[1]
+      cardId: null,
+      chargeCardId: null,
+      chargeRevolving: false,
+      isFixed: true,
+      category: 'otros',
+      explicitCategory: null,
     };
   }
-  return { concept: concepto, loanId: null, cardId: null };
+
+  const raw = String(concepto);
+  const loanMatch = raw.match(/\[loan:([^\]]+)\]/);
+  const cardMatch = raw.match(/\[card:([^\]]+)\]/);
+  const chargeMatch = raw.match(/\[charge:([^:\]]+)(?::(rev))?\]/);
+  const catMatch = raw.match(/\[cat:([^\]]+)\]/);
+  const hasOnce = /\[once\]/.test(raw);
+  const hasFixed = /\[fixed\]/.test(raw);
+
+  const loanId = loanMatch ? loanMatch[1] : null;
+  const cardId = !loanId && cardMatch ? cardMatch[1] : null;
+  const chargeCardId = !loanId && !cardId && chargeMatch ? chargeMatch[1] : null;
+  const chargeRevolving = Boolean(chargeCardId && chargeMatch?.[2] === 'rev');
+
+  const isFixed = hasOnce ? false : hasFixed ? true : chargeCardId ? false : true;
+  const cleanConcept = raw.replace(TAG_REGEX, '').trim();
+  const explicitCategory = catMatch && CATEGORY_IDS.has(catMatch[1]) ? catMatch[1] : null;
+  const category = explicitCategory || inferExpenseCategory(cleanConcept, { loanId, cardId, chargeCardId });
+
+  return {
+    concept: cleanConcept,
+    loanId,
+    cardId,
+    chargeCardId,
+    chargeRevolving,
+    isFixed,
+    category,
+    explicitCategory,
+  };
 }
 
-export function setLinkInfo(concept, loanId, cardId) {
-  let clean = concept ? String(concept).replace(/\s*\[(loan|card):[^\]]+\]/g, '').trim() : '';
+export const getExpenseMeta = getLinkInfo;
+
+export function setLinkInfo(concept, loanId, cardId, options = {}) {
+  const {
+    chargeCardId = '',
+    chargeRevolving = false,
+    isFixed = true,
+    category = '',
+  } = options;
+
+  let clean = concept ? String(concept).replace(TAG_REGEX, '').trim() : '';
+
   if (loanId) {
     clean += ` [loan:${loanId}]`;
   } else if (cardId) {
     clean += ` [card:${cardId}]`;
+  } else if (chargeCardId) {
+    clean += ` [charge:${chargeCardId}${chargeRevolving ? ':rev' : ''}]`;
   }
-  return clean;
+
+  if (chargeCardId) {
+    if (isFixed === true) {
+      clean += ' [fixed]';
+    }
+  } else if (isFixed === false) {
+    clean += ' [once]';
+  }
+
+  if (category && CATEGORY_IDS.has(category)) {
+    clean += ` [cat:${category}]`;
+  }
+
+  return clean.trim();
+}
+
+export const serializeExpenseConcept = setLinkInfo;
+
+export function parseCardMeta(card) {
+  if (!card) return { name: '', entidad: 'CAIXABANK' };
+  const raw = String(card.tarjeta || '');
+  const entMatch = raw.match(/\[ent:([^\]]+)\]/);
+  const name = raw.replace(/\s*\[ent:[^\]]+\]/g, '').trim();
+  let entidad = card.entidad || (entMatch ? entMatch[1].trim() : '');
+  if (!entidad) {
+    const str = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+    if (str.includes('ing')) entidad = 'ING';
+    else if (str.includes('caixa') || str.includes('carrefour')) entidad = 'CAIXABANK';
+    else entidad = 'CAIXABANK';
+  }
+  return { name, entidad };
+}
+
+export function getCardName(card) {
+  return parseCardMeta(card).name;
 }
 
 export function getCardEntity(card) {
-  if (!card) return 'CAIXABANK';
-  if (card.entidad) return card.entidad;
-  const str = String(card.tarjeta || '').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-  if (str.includes('ing')) return 'ING';
-  if (str.includes('caixa') || str.includes('carrefour')) return 'CAIXABANK';
-  return 'CAIXABANK';
+  return parseCardMeta(card).entidad;
+}
+
+export function serializeCardName(name, entidad) {
+  const clean = String(name || '').replace(/\s*\[ent:[^\]]+\]/g, '').trim();
+  if (!entidad) return clean;
+  return `${clean} [ent:${String(entidad).trim()}]`;
+}
+
+export function isEndOfMonthPaymentCard(card) {
+  if (!card) return false;
+  const cleanName = getCardName(card)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (cleanName.includes('credito')) return false;
+  return cleanName.includes('contado') || (card.pendiente || 0) === 0 || cleanName.includes('visa');
 }
 
 export function getInputInfo(target) {
@@ -146,18 +294,19 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
       entidad: entities?.[0]?.name || 'CAIXABANK',
       estado: 'X',
       loanId: '',
-      cardId: ''
+      cardId: '',
+      chargeCardId: '',
+      chargeRevolving: false,
+      isFixed: false,
+      category: 'otros',
     };
   }
 
-  const rawText = String(reminder.texto || '').trim();
+  const rawText = String(reminder.texto || '').replace(TAG_REGEX, '').trim();
   const normalizedText = rawText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-  // Detectar cobros puros (salario, nómina, pensión, prestación, finiquito, devolución hacienda)
   const pureIncomeRegex = /^(?:cobrar|ingreso|cobro|recibir|ingresar)\s+(?:la\s+|el\s+)?(?:nomina|sueldo|pension|paro|prestacion|finiquito|devolucion\s+hacienda)\b/i;
   const isPureIncome = pureIncomeRegex.test(normalizedText);
-
-  // Todo recordatorio pendiente que no sea cobro puro es trasladable a gasto
   const isFeasible = !reminder.completado && !isPureIncome;
 
   const expenseKeywordRegex = /(?:pagar|pago|abonar|comprar|compra|transferencia|recibo|factura|cuota|alquiler|seguro|impuesto|taller|revision|suscripcion|renovar|deuda|tarjeta|prestamo)/i;
@@ -168,8 +317,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
   const decimalNumberRegex = /\b(\d+(?:[.,]\d{1,2}))\b/g;
   const generalNumberRegex = /\b(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\b/g;
 
-  // Extracción inteligente de importe
-  // Separamos en cláusulas (por puntos, comas, conectores condicionales)
   const clauses = rawText.split(/(?:[.;\n]+|\b(?:cuando|si no|luego|despues|después)\b)/i)
     .map(c => c.trim())
     .filter(Boolean);
@@ -177,7 +324,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
   let bestAmount = '';
   let bestClauseForConcept = '';
 
-  // 1. Buscar en cláusulas de gasto con símbolo monetario
   for (const clause of clauses) {
     const normClause = clause.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const isExpenseClause = expenseKeywordRegex.test(normClause);
@@ -197,7 +343,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     }
   }
 
-  // 2. Si no se encontró en cláusula prioritaria, buscar cualquier importe con símbolo €/euros en el texto completo
   if (!bestAmount) {
     const allMatches = [...rawText.matchAll(currencyRegex)];
     if (allMatches.length > 0) {
@@ -205,7 +350,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     }
   }
 
-  // 3. Si no hay símbolo, buscar importe con preposición o indicador ("de 50", "por 120", "importe: 80")
   if (!bestAmount) {
     const prepMatches = [...rawText.matchAll(prepositionAmountRegex)];
     if (prepMatches.length > 0) {
@@ -213,7 +357,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     }
   }
 
-  // 4. Si aún no hay importe, buscar números decimales
   if (!bestAmount) {
     const decMatches = [...rawText.matchAll(decimalNumberRegex)];
     if (decMatches.length > 0) {
@@ -221,7 +364,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     }
   }
 
-  // 5. Fallback a números enteros que no sean años de calendario (2020-2035)
   if (!bestAmount) {
     const allNums = [...rawText.matchAll(generalNumberRegex)];
     for (const match of allNums) {
@@ -233,19 +375,11 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     }
   }
 
-  // LIMPIEZA RIGUROSA DEL CONCEPTO (Garantizando ausencia total de importes)
   let conceptBase = bestClauseForConcept || rawText;
-
-  // Cortar bifurcaciones o condiciones secundarias ("o llamar...", "si no...")
   conceptBase = conceptBase.split(/\b(?:o llamarlo|o llamar|si no he cobrado|si no cobro|cuando pueda)\b/i)[0].trim();
-
-  // 1. Eliminar importes precedidos de preposiciones o frases indicadoras (ej: 'de 60,50€', 'por 45 euros', 'presupuesto de 350')
   conceptBase = conceptBase.replace(/\b(?:por\s+(?:un\s+)?importe(?:\s+de)?|por\s+valor(?:\s+de)?|por\s+la\s+cantidad(?:\s+de)?|presupuesto(?:\s+de)?|importe:?|total:?|precio:?|cantidad:?|por|de)\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|\$|euros?\b)?/gi, ' ');
-
-  // 2. Eliminar cualquier importe con símbolo monetario (€, $, euros)
   conceptBase = conceptBase.replace(/(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|\$|euros?\b)/gi, ' ');
 
-  // 3. Eliminar de forma exacta bestAmount si aún quedara
   if (bestAmount) {
     const amountClean = bestAmount.trim();
     const dotVariant = amountClean.replace(',', '.');
@@ -255,38 +389,24 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     conceptBase = conceptBase.replace(pattern, ' ');
   }
 
-  // 4. Eliminar símbolos monetarios sueltos
   conceptBase = conceptBase.replace(/(?:€|\$|\beuros?\b)/gi, ' ');
-
-  // 5. Eliminar números decimales sueltos
   conceptBase = conceptBase.replace(/\b\d+[.,]\d{1,2}\b/g, ' ');
-
-  // 6. Eliminar prefijos de recordatorio y muletillas
   conceptBase = conceptBase.replace(/^(?:recordatorio|recordar|nota):?\s*/i, '');
   conceptBase = conceptBase.replace(/^(?:tengo que|hay que|toca|debemos|debo|acordarse de|no olvidar)\s+/i, '');
-
-  // 7. Eliminar verbos de acción y conectores para extraer el objeto/servicio limpio
   conceptBase = conceptBase.replace(/^(?:pagar|pago de|pago|abonar|abono de|liquidar|liquidación de|ingresar|hacer transferencia a|transferencia a|transferir a|transferir|comprar|compra de|pedir cita|pedir|solicitar)\s+(?:a|al|a la|el|la|los|las|un|una|unos|unas)?\s*/i, '');
-
-  // 8. Eliminar preposiciones y artículos huérfanos al inicio o al final
   conceptBase = conceptBase.replace(/^(?:de|del|por|para|a|al)\s+/i, '');
   conceptBase = conceptBase.replace(/\s+(?:de|del|por|para|a|al|con|en)\s*$/i, '');
-
-  // 9. Limpiar signos de puntuación huérfanos y espacios múltiples
   conceptBase = conceptBase.replace(/\(\s*\)/g, ' ');
   conceptBase = conceptBase.replace(/\[\s*\]/g, ' ');
   conceptBase = conceptBase.replace(/^[\s,.:;_\-–—/|\\]+|[\s,.:;_\-–—/|\\]+$/g, '');
   conceptBase = conceptBase.replace(/\s{2,}/g, ' ').trim();
 
-  // 10. Garantía estricta: NUNCA dejar importes en el concepto ni retornar vacío
   if (!conceptBase || conceptBase.length < 2) {
     conceptBase = 'Gasto recordatorio';
   }
 
-  // Capitalizar la primera letra
   const finalConcept = conceptBase.charAt(0).toUpperCase() + conceptBase.slice(1);
 
-  // Determinar día del gasto
   let dia = new Date().getDate();
   if (reminder.fecha_limite) {
     const parts = reminder.fecha_limite.split('-');
@@ -298,7 +418,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     }
   }
 
-  // Determinar entidad
   let matchedEntity = entities?.[0]?.name || 'CAIXABANK';
   if (normalizedText.includes('ing')) {
     matchedEntity = 'ING';
@@ -309,7 +428,6 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     if (foundEnt) matchedEntity = foundEnt.name;
   }
 
-  // Determinar vinculación a préstamo o tarjeta
   let matchedLoanId = '';
   let matchedCardId = '';
 
@@ -323,13 +441,15 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
 
   if (!matchedLoanId) {
     for (const card of cards) {
-      const cardName = card.tarjeta.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const cardName = getCardName(card).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       if (cardName && normalizedText.includes(cardName)) {
         matchedCardId = card.id;
         break;
       }
     }
   }
+
+  const category = inferExpenseCategory(finalConcept, { loanId: matchedLoanId, cardId: matchedCardId });
 
   return {
     isFeasible,
@@ -339,7 +459,11 @@ export function parseReminderForExpense(reminder, entities = [], loans = [], car
     entidad: matchedEntity,
     estado: 'X',
     loanId: matchedLoanId,
-    cardId: matchedCardId
+    cardId: matchedCardId,
+    chargeCardId: '',
+    chargeRevolving: false,
+    isFixed: false,
+    category,
   };
 }
 
@@ -364,6 +488,3 @@ export function applyValueToInput(inputElement, value) {
   inputElement.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 }
-
-
-
