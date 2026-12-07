@@ -3,7 +3,7 @@ import { useStore } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Send, Bot, User, Sparkles, Loader2, Copy, Check, Pencil, X, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { getLinkInfo, getCategoryInfo, getCardName, getCardEntity } from '../utils';
+import { getLinkInfo, getCategoryInfo, getCardName, getCardEntity, sanitizeSafeUrl, getScrollBehavior } from '../utils';
 
 function parseInlineMarkdown(text) {
   if (!text) return '';
@@ -65,12 +65,16 @@ function parseInlineMarkdown(text) {
 
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
+      const safeHref = sanitizeSafeUrl(linkMatch[2]);
+      if (!safeHref) {
+        return linkMatch[1];
+      }
       return (
         <a
           key={idx}
-          href={linkMatch[2]}
+          href={safeHref}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           style={{
             color: 'var(--primary)',
             textDecoration: 'underline',
@@ -305,7 +309,7 @@ export default function AIChat() {
   const cachedDataRef = useRef({ version: -1, data: null });
 
   const scrollToBottom = () => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    chatEndRef.current?.scrollIntoView({ behavior: getScrollBehavior() });
   };
 
   useEffect(() => {
@@ -420,7 +424,7 @@ ${expensesList || 'Sin gastos'}${truncatedNotice}`;
       const financeText = await getFinanceContext();
       setStatusMessage('Consultando al asistente de IA...');
 
-      const systemPrompt = `Eres un asistente de finanzas personales inteligente, analítico y servicial. Tienes acceso completo a la base de datos de finanzas familiares.
+      const systemPrompt = `Eres un asistente de finanzas familiares inteligente, analítico y servicial. Tienes acceso completo a la base de datos de finanzas familiares.
 
 DIRECTRICES DE PRESENTACIÓN Y LEGIBILIDAD (MUY IMPORTANTE):
 1. Estructura tu respuesta con encabezados claros '### ' para cada área temática (ej.: ### Resumen General, ### Cuentas y Saldos, ### Préstamos y Deudas, ### Diagnóstico).
@@ -440,10 +444,12 @@ Instrucciones de análisis y cálculo:
         .filter(msg => msg.role !== 'system' && !msg.content.startsWith('❌') && !msg.content.startsWith('⚠️'))
         .slice(-4);
 
+      const familyToken = import.meta.env.VITE_FAMILY_TOKEN;
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          ...(familyToken ? { 'x-family-token': familyToken } : {}),
         },
         body: JSON.stringify({
           messages: [
@@ -510,7 +516,7 @@ Instrucciones de análisis y cálculo:
         inputRef.current.focus();
         const len = text.length;
         inputRef.current.setSelectionRange?.(len, len);
-        inputRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        inputRef.current.scrollIntoView?.({ behavior: getScrollBehavior(), block: 'nearest' });
       }
     }, 60);
   };
@@ -537,7 +543,7 @@ Instrucciones de análisis y cálculo:
       <div className="card chat-card">
         <div className="chat-header">
           <div className="chat-header-title">
-            <Bot size={24} className="sparkle-icon" />
+            <Bot size={24} className="sparkle-icon" aria-hidden="true" />
             <div>
               <h3>Asistente Financiero IA</h3>
               <span className="subtitle">
@@ -554,10 +560,10 @@ Instrucciones de análisis y cálculo:
               aria-label="Actualizar contexto financiero"
               disabled={loading}
             >
-              <RefreshCw size={15} />
+              <RefreshCw size={15} aria-hidden="true" />
             </button>
             <div className="chat-badge" title="Servicio de IA activo y centralizado en Vercel">
-              <Sparkles size={14} />
+              <Sparkles size={14} aria-hidden="true" />
               <span>IA Automática</span>
             </div>
           </div>
@@ -566,7 +572,7 @@ Instrucciones de análisis y cálculo:
         <div className="chat-history">
           {messages.map((msg, index) => (
             <div key={index} className={`message-row ${msg.role}`}>
-              <div className="avatar">
+              <div className="avatar" aria-hidden="true">
                 {msg.role === 'assistant' ? <Bot size={18} /> : <User size={18} />}
               </div>
               <div className="message-bubble-wrapper">
@@ -584,7 +590,7 @@ Instrucciones de análisis y cálculo:
                         onClick={() => handleCopyText(msg.content, index, 'Prompt')}
                         title="Copiar prompt al portapapeles"
                       >
-                        {copiedIndex === index ? <Check size={12} style={{ color: 'var(--success)' }} /> : <Copy size={12} />}
+                        {copiedIndex === index ? <Check size={12} aria-hidden="true" style={{ color: 'var(--success)' }} /> : <Copy size={12} aria-hidden="true" />}
                         <span>{copiedIndex === index ? 'Copiado' : 'Copiar'}</span>
                       </button>
                       <button
@@ -593,7 +599,7 @@ Instrucciones de análisis y cálculo:
                         onClick={() => handleModifyPrompt(msg.content)}
                         title="Cargar prompt en el cuadro de texto para editarlo"
                       >
-                        <Pencil size={12} />
+                        <Pencil size={12} aria-hidden="true" />
                         <span>Modificar</span>
                       </button>
                     </>
@@ -604,7 +610,7 @@ Instrucciones de análisis y cálculo:
                       onClick={() => handleCopyText(msg.content, index, 'Respuesta')}
                       title="Copiar respuesta completa al portapapeles"
                     >
-                      {copiedIndex === index ? <Check size={12} style={{ color: 'var(--success)' }} /> : <Copy size={12} />}
+                      {copiedIndex === index ? <Check size={12} aria-hidden="true" style={{ color: 'var(--success)' }} /> : <Copy size={12} aria-hidden="true" />}
                       <span>{copiedIndex === index ? 'Copiada' : 'Copiar'}</span>
                     </button>
                   )}
@@ -615,12 +621,12 @@ Instrucciones de análisis y cálculo:
 
           {loading && (
             <div className="message-row assistant loading-row">
-              <div className="avatar">
+              <div className="avatar" aria-hidden="true">
                 <Bot size={18} />
               </div>
               <div className="message-bubble loading-bubble">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Loader2 size={16} className="spinner" />
+                  <Loader2 size={16} className="spinner" aria-hidden="true" />
                   <span>{statusMessage}</span>
                 </div>
               </div>
@@ -652,7 +658,7 @@ Instrucciones de análisis y cálculo:
         {isModifyingPrompt && (
           <div className="modifying-prompt-banner">
             <div className="modifying-prompt-banner-text">
-              <Pencil size={13} />
+              <Pencil size={13} aria-hidden="true" />
               <span>Modificando prompt anterior</span>
             </div>
             <button
@@ -661,7 +667,7 @@ Instrucciones de análisis y cálculo:
               onClick={handleDiscardModification}
               title="Cancelar edición del prompt"
             >
-              <X size={13} />
+              <X size={13} aria-hidden="true" />
               <span>Descartar</span>
             </button>
           </div>
@@ -685,7 +691,7 @@ Instrucciones de análisis y cálculo:
             title={isModifyingPrompt ? 'Enviar prompt modificado' : 'Enviar'}
             aria-label="Enviar mensaje"
           >
-            <Send size={18} />
+            <Send size={18} aria-hidden="true" />
           </button>
         </form>
       </div>

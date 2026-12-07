@@ -3,6 +3,10 @@
    Tema Intermedio / Ambivalente - Material Design 3 & Apple HIG
    ============================================================ */
 :root {
+  color-scheme: light;
+  accent-color: var(--primary);
+  --target-size: 24px;
+
   /* Lienzo y Superficies (Neutros Medios Tonal Scale) */
   --bg-main: #CBBFB4;              /* Arena tostada media (Lienzo principal, L* ≈ 77.8) */
   --bg-card: #DFD6CD;              /* Lino claro (Tarjetas y Contenedores, L* ≈ 85.5) */
@@ -39,6 +43,7 @@
   --secondary: #5F7477;
   --secondary-container: #D5DFE0;
   --tertiary: #7D6B58;
+  --tertiary-text: #564738;         /* Ratio > 5.5:1 sobre --tertiary-container */
   --tertiary-container: #DDD5CB;
 
   /* Gastos Pendientes / Peligro / Alertas (Terracota cálido desaturado) */
@@ -89,6 +94,12 @@
   --table-total-bg: rgba(223, 214, 205, 0.95);
 }
 
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
 /* ============================================================
    BASE & TYPOGRAPHY
    ============================================================ */
@@ -98,14 +109,31 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
 body {
   font-family: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--bg-main);
   color: var(--text-main);
   line-height: 1.5;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+p, li {
+  text-wrap: pretty;
 }
 
 input, select, textarea, button {
@@ -126,21 +154,36 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+a:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-.visually-hidden {
-  position: absolute;
-  clip-path: inset(50%);
-  overflow: hidden;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  border: 0;
-  white-space: nowrap;
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: max(0.75rem, env(safe-area-inset-top, 0px));
+  left: max(0.75rem, env(safe-area-inset-left, 0px));
+  z-index: 1200;
+  background: var(--primary);
+  color: var(--on-primary);
+  padding: 0.65rem 1rem;
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-lg);
 }
 
 /* ============================================================
@@ -164,13 +207,12 @@ input[type="number"] {
   max-width: 1280px;
   margin-left: auto;
   margin-right: auto;
-  padding: 2rem;
+  padding: max(2rem, env(safe-area-inset-top, 0px)) max(2rem, env(safe-area-inset-right, 0px)) calc(5.5rem + env(safe-area-inset-bottom, 0px)) max(2rem, env(safe-area-inset-left, 0px));
 }
 
 @media (max-width: 640px) {
   .app-container {
-    padding: 1rem;
-    padding-bottom: 5.5rem;
+    padding: max(1rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) calc(5.5rem + env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
   }
 }
 
@@ -276,6 +318,30 @@ input[type="number"] {
 /* ============================================================
    NAVIGATION TABS
    ============================================================ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes reveal-nav-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes hide-nav-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
 .nav-tabs {
   display: flex;
   gap: 0.375rem;
@@ -285,8 +351,23 @@ input[type="number"] {
   flex-shrink: 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 1.5rem;
   scrollbar-width: none;
   -ms-overflow-style: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .nav-tabs {
+    --fade-size: 1.5rem;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: reveal-nav-fade-start linear both, hide-nav-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
 }
 
 .nav-tabs::-webkit-scrollbar {
@@ -301,6 +382,7 @@ input[type="number"] {
 }
 
 .nav-tabs button {
+  position: relative;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -310,11 +392,13 @@ input[type="number"] {
   font-weight: 500;
   font-size: 0.875rem;
   white-space: nowrap;
-  transition: all 0.2s ease;
+  scroll-snap-align: start;
+  transition: background-color 0.2s ease, color 0.2s ease;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   flex-shrink: 0;
+  min-block-size: var(--target-size);
 }
 
 .nav-tabs button:hover {
@@ -322,9 +406,20 @@ input[type="number"] {
   background: var(--bg-card-hover);
 }
 
-.nav-tabs button.active {
+.nav-tabs button.active,
+.nav-tabs button[aria-current="page"] {
   background: var(--primary);
   color: white;
+}
+
+.nav-tabs button.active::after,
+.nav-tabs button[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.65rem 0.2rem;
+  border-block-end: 2px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.85;
 }
 
 @media (max-width: 640px) {
@@ -346,9 +441,17 @@ input[type="number"] {
   transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.3s ease;
 }
 
-.card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
+@media (prefers-reduced-motion: no-preference) {
+  .card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card:hover {
+    box-shadow: var(--shadow-lg);
+  }
 }
 
 @media (max-width: 640px) {
@@ -408,8 +511,38 @@ input[type="number"] {
   border: none;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
   font-size: 0.875rem;
+  min-block-size: var(--target-size);
+}
+
+.icon-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem;
+  border-radius: 6px;
+  min-inline-size: max(28px, var(--target-size));
+  min-block-size: max(28px, var(--target-size));
+}
+
+.table-card-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-block-size: var(--target-size);
+  display: inline-flex;
+  align-items: center;
+}
+
+.table-card-btn:hover,
+.table-card-btn:focus-visible {
+  color: var(--primary-text);
+  text-decoration: underline;
 }
 
 .btn:disabled {
@@ -673,8 +806,8 @@ tbody tr:last-child td {
   font-size: 0.82rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
-  min-height: 40px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  min-height: max(40px, var(--target-size));
 }
 
 .segmented-option:hover {
@@ -722,6 +855,16 @@ tbody tr:last-child td {
   margin-bottom: 1rem;
 }
 
+@media (pointer: coarse), (max-width: 640px) {
+  .form-group .input,
+  .chat-input,
+  .expenses-toolbar .input,
+  .month-selector select {
+    font-size: max(1rem, 1em);
+    min-block-size: 44px;
+  }
+}
+
 /* ============================================================
    NATIVE TOP-LAYER DIALOGS
    ============================================================ */
@@ -732,14 +875,45 @@ dialog.app-dialog {
   max-width: 520px;
   width: calc(100% - 2rem);
   max-height: 90vh;
+  max-height: 90dvh;
   margin: auto;
   overflow: visible;
   color: var(--text-main);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
 }
 
-dialog.app-dialog[open] {
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-dialog {
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+dialog.app-dialog[open]:where(:not([data-closing])) {
   display: flex;
   flex-direction: column;
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.app-dialog[open]:where(:not([data-closing])) {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-dialog[open]:where(:not([data-closing])) {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    dialog.app-dialog[open]:where(:not([data-closing])) {
+      transform: translateY(10px) scale(0.97);
+    }
+  }
 }
 
 dialog.app-dialog:modal {
@@ -749,8 +923,29 @@ dialog.app-dialog:modal {
 dialog.app-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background: var(--overlay);
+  background-color: rgba(44, 38, 33, 0);
   backdrop-filter: blur(4px);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: var(--overlay);
+}
+
+@starting-style {
+  dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
+    background-color: rgba(44, 38, 33, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.app-dialog,
+  dialog.app-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
 }
 
 dialog.app-dialog.calculator-dialog {
@@ -763,9 +958,9 @@ dialog.app-dialog.calculator-dialog {
   border-radius: 16px;
   width: 100%;
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   box-shadow: var(--shadow-xl);
-  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .modal-header {
@@ -793,7 +988,9 @@ dialog.app-dialog.calculator-dialog {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s;
+  min-inline-size: max(32px, var(--target-size));
+  min-block-size: max(32px, var(--target-size));
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .modal-close:hover {
@@ -990,11 +1187,18 @@ dialog.app-dialog.calculator-dialog {
    AI CHAT STYLES
    ============================================================ */
 .ai-chat-container {
-  animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex;
   flex-direction: column;
   height: calc(100vh - 200px);
+  height: calc(100dvh - 200px);
   min-height: 500px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-chat-container,
+  .reminders-view {
+    animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 .chat-card {
@@ -1012,7 +1216,7 @@ dialog.app-dialog.calculator-dialog {
   align-items: center;
   padding: 1.25rem 1.5rem;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.05) 0%, rgba(139, 92, 246, 0.05) 100%);
+  background: linear-gradient(135deg, rgba(79, 99, 103, 0.08) 0%, rgba(191, 168, 122, 0.1) 100%);
 }
 
 .chat-header-title {
@@ -1038,25 +1242,26 @@ dialog.app-dialog.calculator-dialog {
   align-items: center;
   gap: 0.35rem;
   background: var(--tertiary-container);
-  color: var(--tertiary);
+  color: var(--tertiary-text);
   padding: 0.25rem 0.6rem;
   border-radius: 9999px;
   font-size: 0.75rem;
   font-weight: 600;
+  border: 1px solid var(--border-subtle);
 }
 
 .chat-settings-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: max(32px, var(--target-size));
+  height: max(32px, var(--target-size));
   border-radius: 8px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   color: var(--text-muted);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
 .chat-settings-btn:hover {
@@ -1078,7 +1283,12 @@ dialog.app-dialog.calculator-dialog {
   display: flex;
   gap: 0.75rem;
   max-width: 80%;
-  animation: fadeIn 0.3s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .message-row {
+    animation: fadeIn 0.3s ease;
+  }
 }
 
 .message-row.user {
@@ -1149,10 +1359,11 @@ dialog.app-dialog.calculator-dialog {
   color: var(--text-muted);
   border-radius: 6px;
   padding: 0.22rem 0.55rem;
+  min-block-size: var(--target-size);
   font-size: 0.72rem;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
   user-select: none;
 }
 
@@ -1160,11 +1371,15 @@ dialog.app-dialog.calculator-dialog {
   background: var(--bg-card-hover);
   color: var(--text-main);
   border-color: var(--primary);
-  transform: translateY(-1px);
 }
 
-.msg-action-btn:active {
-  transform: translateY(0);
+@media (prefers-reduced-motion: no-preference) {
+  .msg-action-btn:hover {
+    transform: translateY(-1px);
+  }
+  .msg-action-btn:active {
+    transform: translateY(0);
+  }
 }
 
 .message-bubble {
@@ -1232,15 +1447,20 @@ dialog.app-dialog.calculator-dialog {
   border-radius: 8px;
   font-size: 0.8rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
   font-weight: 500;
 }
 
 .quick-btn:hover {
   background: var(--primary-container);
-  color: var(--primary);
+  color: var(--on-primary-container);
   border-color: var(--primary);
-  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .quick-btn:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .modifying-prompt-banner {
@@ -1248,10 +1468,15 @@ dialog.app-dialog.calculator-dialog {
   align-items: center;
   justify-content: space-between;
   padding: 0.5rem 1.25rem;
-  background: rgba(99, 102, 241, 0.08);
-  border-top: 1px solid rgba(99, 102, 241, 0.2);
-  border-bottom: 1px solid rgba(99, 102, 241, 0.1);
-  animation: fadeIn 0.2s ease;
+  background: var(--primary-container);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modifying-prompt-banner {
+    animation: fadeIn 0.2s ease;
+  }
 }
 
 .modifying-prompt-banner-text {
@@ -1260,7 +1485,7 @@ dialog.app-dialog.calculator-dialog {
   gap: 0.45rem;
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--on-primary-container);
 }
 
 .modifying-prompt-discard-btn {
@@ -1274,12 +1499,12 @@ dialog.app-dialog.calculator-dialog {
   color: var(--text-muted);
   padding: 0.2rem 0.45rem;
   border-radius: 4px;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .modifying-prompt-discard-btn:hover {
   color: var(--danger);
-  background: rgba(239, 68, 68, 0.1);
+  background: var(--btn-danger-bg);
 }
 
 .chat-input-area {
@@ -1305,8 +1530,10 @@ dialog.app-dialog.calculator-dialog {
   padding: 0 !important;
 }
 
-.sparkle-icon {
-  animation: pulse 2s infinite ease-in-out;
+@media (prefers-reduced-motion: no-preference) {
+  .sparkle-icon {
+    animation: pulse 2s infinite ease-in-out;
+  }
 }
 
 @keyframes pulse {
@@ -1317,9 +1544,11 @@ dialog.app-dialog.calculator-dialog {
 /* Custom styles for planning view tables */
 .planning-view table {
   font-size: 0.8rem;
+  min-inline-size: 820px;
 }
 .planning-view th, .planning-view td {
   padding: 0.5rem 0.65rem;
+  white-space: nowrap;
 }
 .planning-view th {
   font-size: 0.7rem;
@@ -1351,7 +1580,7 @@ dialog.app-dialog.calculator-dialog {
 }
 
 .chat-table th {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(44, 38, 33, 0.05);
   color: var(--text-main);
   font-weight: 600;
   padding: 0.65rem 0.9rem;
@@ -1371,7 +1600,7 @@ dialog.app-dialog.calculator-dialog {
 }
 
 .chat-table tr:nth-child(even) {
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(44, 38, 33, 0.025);
 }
 
 .chat-list {
@@ -1388,7 +1617,7 @@ dialog.app-dialog.calculator-dialog {
 .chat-blockquote {
   margin: 0.75rem 0;
   padding: 0.6rem 0.95rem;
-  background: rgba(99, 102, 241, 0.06);
+  background: rgba(79, 99, 103, 0.09);
   border-left: 3px solid var(--primary);
   border-radius: 6px;
   color: var(--text-main);
@@ -1406,7 +1635,7 @@ dialog.app-dialog.calculator-dialog {
 }
 
 .chat-code-header {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(44, 38, 33, 0.05);
   padding: 0.35rem 0.8rem;
   font-size: 0.72rem;
   color: var(--text-muted);
@@ -1429,11 +1658,6 @@ dialog.app-dialog.calculator-dialog {
 /* ============================================================
    CARD NAVIGATION & HIGHLIGHTING
    ============================================================ */
-.clickable-row {
-  cursor: pointer;
-  user-select: none;
-}
-
 .clickable-row:hover td {
   background-color: var(--bg-card-hover) !important;
 }
@@ -1450,8 +1674,16 @@ dialog.app-dialog.calculator-dialog {
   }
 }
 
-tr.row-highlighted td {
-  animation: rowPulse 2.8s ease-out forwards;
+@media (prefers-reduced-motion: no-preference) {
+  tr.row-highlighted td {
+    animation: rowPulse 2.8s ease-out forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  tr.row-highlighted td {
+    background-color: var(--primary-container);
+  }
 }
 
 tr.row-highlighted td:first-child {
@@ -1463,8 +1695,8 @@ tr.row-highlighted td:first-child {
    ============================================================ */
 .fab-quick-expense {
   position: fixed;
-  bottom: 2rem;
-  right: 2rem;
+  bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+  right: calc(2rem + env(safe-area-inset-right, 0px));
   z-index: 900;
   display: inline-flex;
   align-items: center;
@@ -1486,19 +1718,61 @@ tr.row-highlighted td:first-child {
 
 .fab-quick-expense:hover {
   background-color: var(--fab-hover);
-  transform: translateY(-2px) scale(1.02);
   box-shadow: 0 10px 25px rgba(44, 38, 33, 0.35), 0 4px 10px rgba(44, 38, 33, 0.2);
 }
 
-.fab-quick-expense:active {
-  transform: translateY(0) scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  .fab-quick-expense:hover {
+    transform: translateY(-2px) scale(1.02);
+  }
+  .fab-quick-expense:active {
+    transform: translateY(0) scale(0.98);
+  }
 }
 
 @media (max-width: 640px) {
   .fab-quick-expense {
-    bottom: 1.25rem;
-    right: 1.25rem;
+    bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    right: calc(1.25rem + env(safe-area-inset-right, 0px));
     padding: 0.75rem 1.15rem;
     font-size: 0.875rem;
+  }
+}
+
+/* ============================================================
+   FORCED COLORS MODE (Windows High Contrast)
+   ============================================================ */
+@media (forced-colors: active) {
+  .card,
+  .table-container,
+  .modal-content,
+  .sync-status-pill,
+  .badge,
+  .meta-pill,
+  .btn,
+  .input,
+  .segmented-option,
+  .fab-quick-expense {
+    border: 1px solid ButtonBorder;
+  }
+
+  .nav-tabs button.active,
+  .nav-tabs button[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  tr.row-highlighted td:first-child {
+    border-inline-start: 4px solid Highlight;
   }
 }

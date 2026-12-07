@@ -123,6 +123,7 @@ function ExpenseFormContent({
     getInitialFormData(initialData, entities, loans, cards, defaultFixed)
   );
   const [errors, setErrors] = useState({});
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const baseId = useId();
@@ -130,6 +131,31 @@ function ExpenseFormContent({
   const conceptoRef = useRef(null);
   const importeRef = useRef(null);
   const assocSelectRef = useRef(null);
+
+  const validateField = (field, data = formData) => {
+    if (field === 'dia') {
+      const parsedDay = parseIntNum(data.dia);
+      return !data.dia || parsedDay < 1 || parsedDay > 31 ? 'Introduce un día válido (1-31).' : '';
+    }
+    if (field === 'concepto') {
+      return !data.concepto.trim() ? 'El concepto es obligatorio.' : '';
+    }
+    if (field === 'importe') {
+      const numericImporte = parseNum(normalizeDecimalInput(data.importe));
+      return isNaN(numericImporte) || numericImporte <= 0 ? 'Introduce un importe mayor que 0.' : '';
+    }
+    return '';
+  };
+
+  const handleFieldBlur = (field, label) => {
+    const errMsg = validateField(field);
+    setErrors(prev => ({ ...prev, [field]: errMsg }));
+    if (errMsg) {
+      setLiveAnnouncement(`${label}: ${errMsg}`);
+    } else {
+      setLiveAnnouncement('');
+    }
+  };
 
   const handleAssociationModeChange = (mode) => {
     setErrors(prev => ({ ...prev, association: '' }));
@@ -303,6 +329,7 @@ function ExpenseFormContent({
 
   return (
     <form onSubmit={handleSubmit} noValidate>
+      <div role="status" className="visually-hidden">{liveAnnouncement}</div>
       {closedMonthWarning && (
         <div
           role="alert"
@@ -320,7 +347,7 @@ function ExpenseFormContent({
             fontWeight: 500,
           }}
         >
-          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
           <span>{closedMonthWarning}</span>
         </div>
       )}
@@ -334,6 +361,7 @@ function ExpenseFormContent({
             name="dia"
             type="number"
             inputMode="numeric"
+            enterKeyHint="next"
             className="input"
             value={formData.dia}
             onChange={e => {
@@ -343,15 +371,16 @@ function ExpenseFormContent({
                 setFormData({ ...formData, dia: raw });
               }
             }}
+            onBlur={() => handleFieldBlur('dia', 'Día')}
             onWheel={e => e.target.blur()}
-            aria-invalid={Boolean(errors.dia)}
+            aria-invalid={errors.dia ? 'true' : 'false'}
             aria-describedby={errors.dia ? `${baseId}-dia-err` : undefined}
             min="1"
             max="31"
             required
           />
           {errors.dia && (
-            <div id={`${baseId}-dia-err`} role="alert" className="form-error-msg">
+            <div id={`${baseId}-dia-err`} className="form-error-msg">
               {errors.dia}
             </div>
           )}
@@ -364,17 +393,19 @@ function ExpenseFormContent({
             id={`${baseId}-concepto`}
             name="concepto"
             type="text"
+            enterKeyHint="next"
             className="input"
             value={formData.concepto}
             onChange={e => handleConceptChange(e.target.value)}
+            onBlur={() => handleFieldBlur('concepto', 'Concepto')}
             placeholder="Ej: Mercadona, Farmacia, Cuota coche..."
-            aria-invalid={Boolean(errors.concepto)}
+            aria-invalid={errors.concepto ? 'true' : 'false'}
             aria-describedby={errors.concepto ? `${baseId}-concepto-err` : undefined}
             required
             autoFocus={!formData.concepto}
           />
           {errors.concepto && (
-            <div id={`${baseId}-concepto-err`} role="alert" className="form-error-msg">
+            <div id={`${baseId}-concepto-err`} className="form-error-msg">
               {errors.concepto}
             </div>
           )}
@@ -391,15 +422,17 @@ function ExpenseFormContent({
               name="importe"
               type="text"
               inputMode="decimal"
+              enterKeyHint="next"
               className="input"
               value={formData.importe}
               onChange={e => {
                 if (errors.importe) setErrors(prev => ({ ...prev, importe: '' }));
                 setFormData({ ...formData, importe: normalizeDecimalInput(e.target.value) });
               }}
+              onBlur={() => handleFieldBlur('importe', 'Importe')}
               onKeyDown={onNumKeyDown}
               placeholder="0,00"
-              aria-invalid={Boolean(errors.importe)}
+              aria-invalid={errors.importe ? 'true' : 'false'}
               aria-describedby={errors.importe ? `${baseId}-importe-err` : undefined}
               required
               autoFocus={Boolean(formData.concepto && !formData.importe)}
@@ -413,11 +446,11 @@ function ExpenseFormContent({
               aria-label="Calcular importe"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 0.7rem', flexShrink: 0 }}
             >
-              <Calculator size={18} />
+              <Calculator size={18} aria-hidden="true" />
             </button>
           </div>
           {errors.importe && (
-            <div id={`${baseId}-importe-err`} role="alert" className="form-error-msg">
+            <div id={`${baseId}-importe-err`} className="form-error-msg">
               {errors.importe}
             </div>
           )}
@@ -522,7 +555,8 @@ function ExpenseFormContent({
               className="input"
               value={formData.chargeCardId}
               onChange={e => handleChargeCardChange(e.target.value)}
-              aria-invalid={Boolean(errors.association)}
+              aria-invalid={errors.association ? 'true' : 'false'}
+              aria-describedby={errors.association ? `${baseId}-assoc-err` : undefined}
             >
               <option value="">Selecciona una tarjeta...</option>
               {cards.map(c => (
@@ -532,7 +566,7 @@ function ExpenseFormContent({
               ))}
             </select>
             {errors.association && (
-              <div role="alert" className="form-error-msg">{errors.association}</div>
+              <div id={`${baseId}-assoc-err`} className="form-error-msg">{errors.association}</div>
             )}
           </div>
           <label className="checkbox-row">
@@ -560,7 +594,8 @@ function ExpenseFormContent({
               className="input"
               value={formData.cardId}
               onChange={e => handlePaymentCardChange(e.target.value)}
-              aria-invalid={Boolean(errors.association)}
+              aria-invalid={errors.association ? 'true' : 'false'}
+              aria-describedby={errors.association ? `${baseId}-assoc-err` : undefined}
             >
               <option value="">Selecciona una tarjeta...</option>
               {cards.map(c => (
@@ -570,7 +605,7 @@ function ExpenseFormContent({
               ))}
             </select>
             {errors.association && (
-              <div role="alert" className="form-error-msg">{errors.association}</div>
+              <div id={`${baseId}-assoc-err`} className="form-error-msg">{errors.association}</div>
             )}
             <p className="form-hint">
               Al marcarlo como «Pagado», descontará este importe de la deuda pendiente de la tarjeta.
@@ -590,7 +625,8 @@ function ExpenseFormContent({
               className="input"
               value={formData.loanId}
               onChange={e => handleLoanChange(e.target.value)}
-              aria-invalid={Boolean(errors.association)}
+              aria-invalid={errors.association ? 'true' : 'false'}
+              aria-describedby={errors.association ? `${baseId}-assoc-err` : undefined}
             >
               <option value="">Selecciona un préstamo...</option>
               {loans.map(l => (
@@ -600,7 +636,7 @@ function ExpenseFormContent({
               ))}
             </select>
             {errors.association && (
-              <div role="alert" className="form-error-msg">{errors.association}</div>
+              <div id={`${baseId}-assoc-err`} className="form-error-msg">{errors.association}</div>
             )}
             <p className="form-hint">
               Al marcarlo como «Pagado», descontará 1 cuota pendiente del préstamo.

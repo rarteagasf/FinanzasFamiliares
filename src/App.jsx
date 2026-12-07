@@ -16,7 +16,7 @@ import {
   WifiOff,
   RefreshCw,
 } from 'lucide-react';
-import { getInputInfo } from './utils';
+import { getInputInfo, getLocalIsoDate, getScrollBehavior } from './utils';
 import { useStore } from './store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Toaster, toast } from 'sonner';
@@ -111,6 +111,7 @@ function App() {
   );
 
   const fileInputRef = useRef(null);
+  const navRef = useRef(null);
   const hasNotifiedOverdueRef = useRef(false);
 
   const [isCloseMonthModalOpen, setIsCloseMonthModalOpen] = useState(false);
@@ -139,10 +140,28 @@ function App() {
   }, [isCalculatorOpen, openCalculator, closeCalculator]);
 
   useEffect(() => {
+    const tabTitles = {
+      dashboard: 'Resumen',
+      expenses: 'Gastos',
+      planning: 'Planificación',
+      aichat: 'Chat IA',
+      reminders: 'Recordatorios',
+    };
+    document.title = `${tabTitles[activeTab] || 'Resumen'} | Finanzas Familiares`;
+
+    const activeBtn = navRef.current?.querySelector('[aria-current="page"]');
+    activeBtn?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+      behavior: getScrollBehavior(),
+    });
+  }, [activeTab]);
+
+  useEffect(() => {
     fetchInitialData();
     try {
-      if (window.screen && window.screen.orientation && window.screen.orientation.unlock) {
-        window.screen.orientation.unlock().catch(() => {});
+      if (window.screen?.orientation?.unlock) {
+        window.screen.orientation.unlock();
       }
     } catch (err) {
       console.warn('Orientation unlock not supported:', err);
@@ -175,30 +194,25 @@ function App() {
       if (
         el instanceof HTMLInputElement &&
         !el.closest('.calculator-modal-content') &&
-        (el.type === 'number' || el.type === 'text' || el.inputMode === 'decimal')
+        (el.type === 'number' || el.inputMode === 'decimal' || el.inputMode === 'numeric')
       ) {
         const info = getInputInfo(el);
         if (info) {
           setActiveInputInfo(info);
         }
-      }
 
-      if (
-        (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
-        !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'color', 'range'].includes(el.type) &&
-        !el.readOnly &&
-        !el.disabled
-      ) {
-        focusedElement = el;
-        requestAnimationFrame(() => {
-          if (document.activeElement === el) {
-            try {
-              el.select();
-            } catch {
-              // Ignore unsupported input types
+        if (!el.readOnly && !el.disabled) {
+          focusedElement = el;
+          requestAnimationFrame(() => {
+            if (document.activeElement === el) {
+              try {
+                el.select();
+              } catch {
+                // Ignore unsupported input types
+              }
             }
-          }
-        });
+          });
+        }
       }
     };
 
@@ -236,7 +250,7 @@ function App() {
 
   useEffect(() => {
     if (!loading && !hasNotifiedOverdueRef.current) {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getLocalIsoDate();
       const overdueCount = reminders.filter(r => !r.completado && r.fecha_limite && r.fecha_limite < todayStr).length;
       if (overdueCount > 0) {
         toast.warning(`Tienes ${overdueCount} recordatorio(s) pendiente(s) y vencido(s).`, {
@@ -348,7 +362,7 @@ function App() {
   if (loading && months.length === 0) {
     return (
       <div className="app-container">
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', color: 'var(--text-main)' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100dvh', color: 'var(--text-main)' }}>
           Cargando datos...
         </div>
       </div>
@@ -357,14 +371,17 @@ function App() {
 
   return (
     <div className="app-container">
+      <a href="#main-content" className="skip-link visually-hidden">
+        Saltar al contenido principal
+      </a>
       <Toaster position="top-right" richColors />
       <header className="app-header">
         <div className="header-top">
           <div className="header-title-wrap">
-            <h1 className="app-title">Finanzas Personales</h1>
+            <h1 className="app-title">Finanzas Familiares</h1>
             {isOffline && (
               <span className="sync-status-pill offline" title="Trabajando con la caché local del dispositivo">
-                <WifiOff size={13} />
+                <WifiOff size={13} aria-hidden="true" />
                 <span>Sin conexión</span>
               </span>
             )}
@@ -376,7 +393,7 @@ function App() {
                 disabled={isSyncing}
                 title="Pulsar para reintentar sincronización con Supabase"
               >
-                <RefreshCw size={13} className={isSyncing ? 'spinner' : ''} />
+                <RefreshCw size={13} className={isSyncing ? 'spinner' : ''} aria-hidden="true" />
                 <span>
                   {isSyncing ? 'Sincronizando...' : `${pendingSyncCount} pendiente(s)`}
                 </span>
@@ -384,27 +401,28 @@ function App() {
             )}
           </div>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button className="btn btn-secondary" onClick={handleExport} title="Exportar copia JSON" aria-label="Exportar copia JSON">
-              <Download size={16} />
+            <button type="button" className="btn btn-secondary" onClick={handleExport} title="Exportar copia JSON" aria-label="Exportar copia JSON">
+              <Download size={16} aria-hidden="true" />
             </button>
-            <button className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} title="Importar copia JSON" aria-label="Importar copia JSON">
-              <Upload size={16} />
+            <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()} title="Importar copia JSON" aria-label="Importar copia JSON">
+              <Upload size={16} aria-hidden="true" />
             </button>
             <input ref={fileInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleImport} />
             <button
+              type="button"
               className="btn btn-secondary"
               onClick={() => openCalculator()}
               title="Calculadora (F2)"
               aria-label="Abrir calculadora"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              <Calculator size={18} />
+              <Calculator size={18} aria-hidden="true" />
             </button>
           </div>
         </div>
         <div className="header-bottom">
           <div className="month-selector">
-            <History size={16} />
+            <History size={16} aria-hidden="true" />
             <select
               className="input"
               aria-label="Seleccionar mes"
@@ -420,57 +438,69 @@ function App() {
             {selectedMonth && selectedMonth.status === 'open' && (
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
+                  type="button"
                   className="btn btn-primary"
                   onClick={openCloseMonthModal}
                   style={{ height: '38px', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                 >
-                  <CalendarPlus size={16} />
+                  <CalendarPlus size={16} aria-hidden="true" />
                   <span>Cerrar Mes</span>
                 </button>
                 {closedMonthToReopen && (
                   <button
+                    type="button"
                     className="btn btn-danger"
                     onClick={() => setIsRevertModalOpen(true)}
                     style={{ height: '38px', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
                   >
-                    <RotateCcw size={16} />
+                    <RotateCcw size={16} aria-hidden="true" />
                     <span>Revertir Cierre</span>
                   </button>
                 )}
               </div>
             )}
           </div>
-          <nav className="nav-tabs" aria-label="Secciones principales">
+          <nav ref={navRef} className="nav-tabs" aria-label="Secciones principales">
             <button
+              type="button"
               className={activeTab === 'dashboard' ? 'active' : ''}
+              aria-current={activeTab === 'dashboard' ? 'page' : undefined}
               onClick={() => setActiveTab('dashboard')}
             >
-              <PieChart size={18} />
+              <PieChart size={18} aria-hidden="true" />
               <span>Resumen</span>
             </button>
             <button
+              type="button"
               className={activeTab === 'expenses' ? 'active' : ''}
+              aria-current={activeTab === 'expenses' ? 'page' : undefined}
               onClick={() => setActiveTab('expenses')}
             >
-              <Wallet size={18} />
+              <Wallet size={18} aria-hidden="true" />
               <span>Gastos</span>
             </button>
             <button
+              type="button"
               className={activeTab === 'planning' ? 'active' : ''}
+              aria-current={activeTab === 'planning' ? 'page' : undefined}
               onClick={() => setActiveTab('planning')}
             >
-              <CalendarDays size={18} />
+              <CalendarDays size={18} aria-hidden="true" />
               <span>Planificación</span>
             </button>
             <button
+              type="button"
               className={activeTab === 'aichat' ? 'active' : ''}
+              aria-current={activeTab === 'aichat' ? 'page' : undefined}
               onClick={() => setActiveTab('aichat')}
             >
-              <MessageSquare size={18} />
+              <MessageSquare size={18} aria-hidden="true" />
               <span>Chat IA</span>
             </button>
             <button
+              type="button"
               className={activeTab === 'reminders' ? 'active' : ''}
+              aria-current={activeTab === 'reminders' ? 'page' : undefined}
               onClick={() => setActiveTab('reminders')}
               style={
                 pendingRemindersCount > 0 && activeTab !== 'reminders'
@@ -499,7 +529,7 @@ function App() {
                   {pendingRemindersCount}
                 </span>
               ) : (
-                <Bell size={18} />
+                <Bell size={18} aria-hidden="true" />
               )}
               <span>{pendingRemindersCount === 1 ? 'Recordatorio' : 'Recordatorios'}</span>
             </button>
@@ -507,7 +537,7 @@ function App() {
         </div>
       </header>
 
-      <main style={{ opacity: loading ? 0.5 : 1, transition: 'opacity 0.2s' }}>
+      <main id="main-content" tabIndex={-1} style={{ opacity: loading ? 0.5 : 1, transition: 'opacity 0.2s' }}>
         {activeTab === 'dashboard' && <Dashboard />}
         {activeTab !== 'dashboard' && (
           <Suspense fallback={<ViewFallback />}>
@@ -585,10 +615,10 @@ function App() {
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-            <button className="btn btn-secondary" onClick={() => setIsRevertModalOpen(false)} disabled={reverting}>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsRevertModalOpen(false)} disabled={reverting}>
               Cancelar
             </button>
-            <button className="btn btn-danger" onClick={handleRevertClose} disabled={reverting}>
+            <button type="button" className="btn btn-danger" onClick={handleRevertClose} disabled={reverting}>
               {reverting ? 'Revirtiendo...' : 'Sí, revertir y eliminar'}
             </button>
           </div>
@@ -609,9 +639,9 @@ function App() {
         className="fab-quick-expense"
         onClick={() => setIsQuickExpenseOpen(true)}
         title="Registrar nuevo gasto"
-        aria-label="Registrar ticket o nuevo gasto"
+        aria-label="Registrar nuevo gasto"
       >
-        <PlusCircle size={20} />
+        <PlusCircle size={20} aria-hidden="true" />
         <span>Registrar Gasto</span>
       </button>
 

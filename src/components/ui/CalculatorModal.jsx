@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useId } from 'react';
 import { Calculator, Copy, CornerDownLeft, Download, X, Delete, Check } from 'lucide-react';
-import { parseNum, normalizeDecimalInput, applyValueToInput } from '../../utils';
+import { parseNum, normalizeDecimalInput, applyValueToInput, closeDialogWithFallback } from '../../utils';
 import { useStore } from '../../store/useStore';
 
 const formatDisplayNum = (num) => {
@@ -188,6 +188,9 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -242,7 +245,7 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
         <h1 id={titleId} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600, color: 'var(--text-main)', fontSize: '1.1rem', margin: 0 }}>
-          <Calculator size={20} color="var(--primary)" />
+          <Calculator size={20} color="var(--primary)" aria-hidden="true" />
           <span>Calculadora</span>
         </h1>
         <button
@@ -251,7 +254,7 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
           onClick={onClose}
           aria-label="Cerrar calculadora"
         >
-          <X size={20} />
+          <X size={20} aria-hidden="true" />
         </button>
       </div>
 
@@ -290,7 +293,7 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
               onClick={handleLoadFromActiveInput}
               title="Cargar valor del campo a la calculadora"
             >
-              <Download size={13} />
+              <Download size={13} aria-hidden="true" />
               <span>Cargar</span>
             </button>
             <button
@@ -300,7 +303,7 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
               onClick={handleApplyToActiveInput}
               title="Insertar resultado en el campo"
             >
-              <CornerDownLeft size={13} />
+              <CornerDownLeft size={13} aria-hidden="true" />
               <span>Insertar</span>
             </button>
           </div>
@@ -353,38 +356,38 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
         gap: '0.5rem',
         marginBottom: '0.75rem'
       }}>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 700, color: 'var(--danger)', fontSize: '0.95rem' }} onClick={handleClear}>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 700, color: 'var(--danger)', fontSize: '0.95rem' }} onClick={handleClear} aria-label="Borrar todo">
           AC
         </button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center' }} onClick={handleBackspace} title="Borrar último dígito" aria-label="Borrar último dígito">
-          <Delete size={18} />
+          <Delete size={18} aria-hidden="true" />
         </button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1rem' }} onClick={handlePercentage}>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1rem' }} onClick={handlePercentage} aria-label="Porcentaje">
           %
         </button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('/')}>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('/')} aria-label="Dividir">
           ÷
         </button>
 
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('7')}>7</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('8')}>8</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('9')}>9</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.1rem', background: 'var(--border)' }} onClick={() => handleOperator('*')}>×</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.1rem', background: 'var(--border)' }} onClick={() => handleOperator('*')} aria-label="Multiplicar">×</button>
 
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('4')}>4</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('5')}>5</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('6')}>6</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('-')}>−</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('-')} aria-label="Restar">−</button>
 
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('1')}>1</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('2')}>2</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('3')}>3</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('+')}>+</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontWeight: 600, fontSize: '1.25rem', background: 'var(--border)' }} onClick={() => handleOperator('+')} aria-label="Sumar">+</button>
 
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '0.95rem' }} onClick={handleToggleSign}>±</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '0.95rem' }} onClick={handleToggleSign} aria-label="Cambiar signo">±</button>
         <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem' }} onClick={() => handleDigit('0')}>0</button>
-        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 700 }} onClick={handleDecimal}>,</button>
-        <button type="button" className="btn btn-primary" style={{ height: '44px', justifyContent: 'center', fontWeight: 700, fontSize: '1.25rem' }} onClick={handleEquals}>=</button>
+        <button type="button" className="btn btn-secondary" style={{ height: '44px', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 700 }} onClick={handleDecimal} aria-label="Coma decimal">,</button>
+        <button type="button" className="btn btn-primary" style={{ height: '44px', justifyContent: 'center', fontWeight: 700, fontSize: '1.25rem' }} onClick={handleEquals} aria-label="Calcular resultado">=</button>
       </div>
 
       <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
@@ -395,7 +398,7 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
           onClick={handleCopy}
           title="Copiar resultado al portapapeles"
         >
-          {copied ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
+          {copied ? <Check size={15} color="var(--success)" aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
           <span>{copied ? 'Copiado' : 'Copiar'}</span>
         </button>
         {isInputAvailable && (
@@ -405,7 +408,7 @@ function CalculatorContent({ onClose, activeInputInfo, titleId }) {
             style={{ flex: 2, justifyContent: 'center', fontSize: '0.85rem' }}
             onClick={handleApplyToActiveInput}
           >
-            <CornerDownLeft size={15} />
+            <CornerDownLeft size={15} aria-hidden="true" />
             <span>Insertar en campo</span>
           </button>
         )}
@@ -426,11 +429,12 @@ export default function CalculatorModal({ isOpen, onClose, activeInputInfo: prop
     if (!dialog) return;
 
     if (isOpen) {
+      dialog.removeAttribute('data-closing');
       if (!dialog.open) {
         dialog.showModal();
       }
     } else if (dialog.open) {
-      dialog.close();
+      closeDialogWithFallback(dialog);
     }
   }, [isOpen]);
 
@@ -444,9 +448,16 @@ export default function CalculatorModal({ isOpen, onClose, activeInputInfo: prop
     );
   };
 
+  const handleDialogCancel = (e) => {
+    if (!dialogRef.current) return;
+    e.preventDefault();
+    closeDialogWithFallback(dialogRef.current);
+  };
+
   const handleDialogClose = () => {
     if (dialogRef.current) {
       dialogRef.current.returnValue = '';
+      dialogRef.current.removeAttribute('data-closing');
     }
     if (isOpen) {
       onClose?.();
@@ -457,23 +468,25 @@ export default function CalculatorModal({ isOpen, onClose, activeInputInfo: prop
     <dialog
       ref={dialogRef}
       className="app-dialog calculator-dialog"
+      closedby="any"
       aria-labelledby={titleId}
+      onCancel={handleDialogCancel}
       onClose={handleDialogClose}
       onPointerDown={(e) => {
-        if (!dialogRef.current) return;
+        if (!dialogRef.current || 'closedBy' in HTMLDialogElement.prototype) return;
         pressedOutsideRef.current = isOutside(e, dialogRef.current);
       }}
       onPointerUp={(e) => {
-        if (!dialogRef.current) return;
+        if (!dialogRef.current || 'closedBy' in HTMLDialogElement.prototype) return;
         if (pressedOutsideRef.current && isOutside(e, dialogRef.current)) {
-          dialogRef.current.close();
+          closeDialogWithFallback(dialogRef.current);
         }
         pressedOutsideRef.current = false;
       }}
     >
       {isOpen && (
         <CalculatorContent
-          onClose={() => dialogRef.current?.close()}
+          onClose={() => closeDialogWithFallback(dialogRef.current)}
           activeInputInfo={activeInputInfo}
           titleId={titleId}
         />

@@ -39,30 +39,47 @@ export const isCardMatching = (concept, cardId, card) => {
 
 export function computeDynamicLoans(loans = [], expenses = []) {
   return (loans || []).map(loan => {
-    const paidCount = (expenses || []).filter(e => {
+    const paidExpenses = (expenses || []).filter(e => {
       if (e.estado !== 'P') return false;
       const meta = getLinkInfo(e.concepto);
       if (meta.chargeCardId || meta.cardId) return false;
       return isLoanMatching(meta.concept, meta.loanId, loan);
-    }).length;
+    });
+
+    const paidCount = paidExpenses.length;
+    const paidAmount = paidExpenses.reduce(
+      (sum, e) => sum + (Number(e.importe) || Number(loan.cuota) || 0),
+      0
+    );
+
+    const hasStoredPendiente =
+      loan.pendiente !== null &&
+      loan.pendiente !== undefined &&
+      loan.pendiente !== '' &&
+      !isNaN(Number(loan.pendiente));
+    const basePendiente = hasStoredPendiente
+      ? Number(loan.pendiente)
+      : (loan.faltan || 0) * (loan.cuota || 0);
 
     if (paidCount > 0) {
       const nextFaltan = Math.max(0, (loan.faltan || 0) - paidCount);
-      const nextPendiente = nextFaltan * (loan.cuota || 0);
+      const nextPendiente = nextFaltan === 0 ? 0 : Math.max(0, basePendiente - paidAmount);
       return {
         ...loan,
         faltan: nextFaltan,
         pendiente: nextPendiente,
         isPaidThisMonth: true,
         paidCount,
+        paidAmount,
       };
     }
 
     return {
       ...loan,
-      pendiente: (loan.faltan || 0) * (loan.cuota || 0),
+      pendiente: basePendiente,
       isPaidThisMonth: false,
       paidCount: 0,
+      paidAmount: 0,
     };
   });
 }
@@ -401,7 +418,10 @@ export const useStore = create((set, get) => ({
     syncPromise = (async () => {
       const initialQueue = readSyncQueue();
       if (initialQueue.length === 0) {
-        set({ pendingSyncCount: 0 });
+        set({
+          pendingSyncCount: 0,
+          isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
+        });
         return { synced: 0, remaining: 0 };
       }
 
@@ -923,10 +943,20 @@ export const useStore = create((set, get) => ({
       id: providedId,
       isPaidThisMonth: _isPaidThisMonth,
       paidCount: _paidCount,
+      paidAmount: _paidAmount,
       ...cleanLoan
     } = loan;
     const recordId = providedId || safeUuid();
-    const adjustedLoan = { ...cleanLoan, id: recordId, pendiente: cleanLoan.faltan * cleanLoan.cuota };
+    const hasManualPendiente =
+      cleanLoan.pendiente !== undefined &&
+      cleanLoan.pendiente !== null &&
+      cleanLoan.pendiente !== '' &&
+      Number.isFinite(Number(cleanLoan.pendiente)) &&
+      Number(cleanLoan.pendiente) >= 0;
+    const resolvedPendiente = hasManualPendiente
+      ? Number(cleanLoan.pendiente)
+      : (cleanLoan.faltan || 0) * (cleanLoan.cuota || 0);
+    const adjustedLoan = { ...cleanLoan, id: recordId, pendiente: resolvedPendiente };
 
     set(state => {
       const next = [...state.loans, adjustedLoan];
@@ -959,13 +989,22 @@ export const useStore = create((set, get) => ({
     const loan = prev.find(l => l.id === id);
     const nextFaltan = updates.faltan !== undefined ? updates.faltan : (loan ? loan.faltan : 0);
     const nextCuota = updates.cuota !== undefined ? updates.cuota : (loan ? loan.cuota : 0);
-    const nextPendiente = nextFaltan * nextCuota;
+    const hasManualPendiente =
+      updates.pendiente !== undefined &&
+      updates.pendiente !== null &&
+      updates.pendiente !== '' &&
+      Number.isFinite(Number(updates.pendiente)) &&
+      Number(updates.pendiente) >= 0;
+    const nextPendiente = hasManualPendiente
+      ? Number(updates.pendiente)
+      : (loan?.pendiente ?? (nextFaltan * nextCuota));
 
     const {
       id: _id,
       created_at: _createdAt,
       isPaidThisMonth: _isPaidThisMonth,
       paidCount: _paidCount,
+      paidAmount: _paidAmount,
       ...cleanUpdates
     } = { ...updates, faltan: nextFaltan, cuota: nextCuota, pendiente: nextPendiente };
 
@@ -1207,6 +1246,7 @@ export const useStore = create((set, get) => ({
         const { loans, cards } = get();
 
         const loanPaidCounts = {};
+        const loanPaidAmounts = {};
         const cardPaidTotals = {};
         const cardChargedTotals = {};
         const cardChargedReceiptTotals = {};
@@ -1227,6 +1267,8 @@ export const useStore = create((set, get) => ({
               const resolvedLoan = loans.find(l => isLoanMatching(meta.concept, meta.loanId, l));
               if (resolvedLoan) {
                 loanPaidCounts[resolvedLoan.id] = (loanPaidCounts[resolvedLoan.id] || 0) + 1;
+                loanPaidAmounts[resolvedLoan.id] =
+                  (loanPaidAmounts[resolvedLoan.id] || 0) + (amount || Number(resolvedLoan.cuota) || 0);
               }
             }
 
@@ -1244,16 +1286,28 @@ export const useStore = create((set, get) => ({
         const finishedLoanIds = new Set();
         for (const loan of loans) {
           const paidCount = loanPaidCounts[loan.id] || 0;
+          const paidAmount = loanPaidAmounts[loan.id] || 0;
           const nextFaltan = Math.max(0, (loan.faltan || 0) - paidCount);
           if (nextFaltan <= 0) {
             finishedLoanIds.add(loan.id);
           }
           if (paidCount > 0) {
-            const nextPendiente = nextFaltan * (loan.cuota || 0);
-            await supabase
+            const hasStoredPendiente =
+              loan.pendiente !== null &&
+              loan.pendiente !== undefined &&
+              loan.pendiente !== '' &&
+              !isNaN(Number(loan.pendiente));
+            const basePendiente = hasStoredPendiente
+              ? Number(loan.pendiente)
+              : (loan.faltan || 0) * (loan.cuota || 0);
+            const nextPendiente = nextFaltan === 0 ? 0 : Math.max(0, basePendiente - paidAmount);
+            const { error: loanUpdateError } = await supabase
               .from('loans')
               .update({ faltan: nextFaltan, pendiente: nextPendiente })
               .eq('id', loan.id);
+            if (loanUpdateError) {
+              throw new Error('Error al actualizar préstamo al cerrar mes: ' + loanUpdateError.message);
+            }
           }
         }
 
@@ -1265,10 +1319,13 @@ export const useStore = create((set, get) => ({
             const nextPendiente = Math.max(0, (card.pendiente || 0) + chargedAmount - paidAmount);
             const nextDisponible = (card.credito || 0) - nextPendiente;
             const nextCuota = Math.min((card.cuota || 0) + chargedReceiptAmount, nextPendiente);
-            await supabase
+            const { error: cardUpdateError } = await supabase
               .from('cards')
               .update({ pendiente: nextPendiente, disponible: nextDisponible, cuota: nextCuota })
               .eq('id', card.id);
+            if (cardUpdateError) {
+              throw new Error('Error al actualizar tarjeta al cerrar mes: ' + cardUpdateError.message);
+            }
           }
         }
 
@@ -1326,17 +1383,22 @@ export const useStore = create((set, get) => ({
       }
 
       const { loans, cards } = get();
-      const { data: monthExpenses } = await supabase
+      const { data: reopenedMonthExpenses, error: fetchReopenedError } = await supabase
         .from('expenses')
         .select('*')
-        .eq('month_id', monthToDeleteId);
+        .eq('month_id', monthToReopenId);
+
+      if (fetchReopenedError) {
+        throw new Error('Error al leer los gastos del mes a reabrir: ' + fetchReopenedError.message);
+      }
 
       const loanPaidCounts = {};
+      const loanPaidAmounts = {};
       const cardPaidTotals = {};
       const cardChargedTotals = {};
       const cardChargedReceiptTotals = {};
 
-      for (const exp of (monthExpenses || [])) {
+      for (const exp of (reopenedMonthExpenses || [])) {
         const meta = getLinkInfo(exp.concepto);
         const amount = Number(exp.importe) || 0;
 
@@ -1352,6 +1414,8 @@ export const useStore = create((set, get) => ({
             const resolvedLoan = loans.find(l => isLoanMatching(meta.concept, meta.loanId, l));
             if (resolvedLoan) {
               loanPaidCounts[resolvedLoan.id] = (loanPaidCounts[resolvedLoan.id] || 0) + 1;
+              loanPaidAmounts[resolvedLoan.id] =
+                (loanPaidAmounts[resolvedLoan.id] || 0) + (amount || Number(resolvedLoan.cuota) || 0);
             }
           }
 
@@ -1368,13 +1432,25 @@ export const useStore = create((set, get) => ({
 
       for (const loan of loans) {
         const paidCount = loanPaidCounts[loan.id] || 0;
+        const paidAmount = loanPaidAmounts[loan.id] || 0;
         if (paidCount > 0) {
           const nextFaltan = (loan.faltan || 0) + paidCount;
-          const nextPendiente = nextFaltan * (loan.cuota || 0);
-          await supabase
+          const hasStoredPendiente =
+            loan.pendiente !== null &&
+            loan.pendiente !== undefined &&
+            loan.pendiente !== '' &&
+            !isNaN(Number(loan.pendiente));
+          const basePendiente = hasStoredPendiente
+            ? Number(loan.pendiente)
+            : (loan.faltan || 0) * (loan.cuota || 0);
+          const nextPendiente = basePendiente + paidAmount;
+          const { error: loanRevertError } = await supabase
             .from('loans')
             .update({ faltan: nextFaltan, pendiente: nextPendiente })
             .eq('id', loan.id);
+          if (loanRevertError) {
+            throw new Error('Error al restaurar el préstamo al revertir cierre: ' + loanRevertError.message);
+          }
         }
       }
 
@@ -1386,10 +1462,13 @@ export const useStore = create((set, get) => ({
           const nextPendiente = Math.max(0, (card.pendiente || 0) + paidAmount - chargedAmount);
           const nextDisponible = (card.credito || 0) - nextPendiente;
           const nextCuota = Math.min(Math.max(0, (card.cuota || 0) - chargedReceiptAmount), nextPendiente);
-          await supabase
+          const { error: cardRevertError } = await supabase
             .from('cards')
             .update({ pendiente: nextPendiente, disponible: nextDisponible, cuota: nextCuota })
             .eq('id', card.id);
+          if (cardRevertError) {
+            throw new Error('Error al restaurar la tarjeta al revertir cierre: ' + cardRevertError.message);
+          }
         }
       }
 
@@ -1466,23 +1545,50 @@ export const useStore = create((set, get) => ({
   },
 
   importAllData: async (data) => {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('El archivo JSON no tiene un formato de copia válido.');
+    }
+
     const { months, entities, expenses, balances, loans, cards, reminders } = data;
+    if (!Array.isArray(months) || months.length === 0) {
+      throw new Error('La copia debe contener al menos un mes válido.');
+    }
 
-    await supabase.from('expenses').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('balances').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('cards').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('loans').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('reminders').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('months').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    await supabase.from('entities').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+    const optionalTables = { entities, expenses, balances, loans, cards, reminders };
+    for (const [tableName, rows] of Object.entries(optionalTables)) {
+      if (rows !== undefined && !Array.isArray(rows)) {
+        throw new Error(`El campo "${tableName}" de la copia no tiene un formato válido.`);
+      }
+    }
 
-    if (entities?.length) await supabase.from('entities').insert(entities);
-    if (months?.length) await supabase.from('months').insert(months);
-    if (loans?.length) await supabase.from('loans').insert(loans);
-    if (cards?.length) await supabase.from('cards').insert(cards);
-    if (balances?.length) await supabase.from('balances').insert(balances);
-    if (expenses?.length) await supabase.from('expenses').insert(expenses);
-    if (reminders?.length) await supabase.from('reminders').insert(reminders);
+    const deleteOrder = ['expenses', 'balances', 'cards', 'loans', 'reminders', 'months', 'entities'];
+    for (const table of deleteOrder) {
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000');
+      if (error) {
+        throw new Error(`Error al limpiar la tabla "${table}": ${error.message}`);
+      }
+    }
+
+    const insertOrder = [
+      ['entities', entities],
+      ['months', months],
+      ['loans', loans],
+      ['cards', cards],
+      ['balances', balances],
+      ['expenses', expenses],
+      ['reminders', reminders],
+    ];
+    for (const [table, rows] of insertOrder) {
+      if (rows?.length) {
+        const { error } = await supabase.from(table).insert(rows);
+        if (error) {
+          throw new Error(`Error al importar la tabla "${table}": ${error.message}`);
+        }
+      }
+    }
 
     writeSyncQueue([]);
     set({ pendingSyncCount: 0 });

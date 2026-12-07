@@ -1,22 +1,64 @@
 // Serverless function proxy para Vercel (/api/chat)
 // Proporciona acceso universal y seguro a los motores de IA sin exponer claves en el cliente.
+import { timingSafeEqual } from 'node:crypto';
+
+function isOriginAllowed(origin, host) {
+  if (!origin) return false;
+  if (host && (origin === `https://${host}` || origin === `http://${host}`)) {
+    return true;
+  }
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    return true;
+  }
+  const extraAllowed = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  return extraAllowed.includes(origin);
+}
+
+function isValidToken(provided, expected) {
+  if (!expected) return true;
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const providedBuf = Buffer.from(String(provided || ''), 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return timingSafeEqual(expectedBuf, providedBuf);
+}
 
 export default async function handler(req, res) {
-  // Manejo de cabeceras CORS para desarrollo y producción
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  const origin = req.headers?.origin;
+  const host = req.headers?.host;
+  const fetchSite = req.headers?.['sec-fetch-site'];
+  const originAllowed = isOriginAllowed(origin, host);
+
+  res.setHeader('Vary', 'Origin, Sec-Fetch-Dest, Sec-Fetch-Mode, Sec-Fetch-Site');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-family-token');
+
+  if (originAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
 
   if (req.method === 'OPTIONS') {
+    if (origin && !originAllowed) {
+      return res.status(403).json({ error: 'Origen no permitido.' });
+    }
     return res.status(200).end();
   }
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método no permitido. Solo se acepta POST.' });
+  }
+
+  if ((origin && !originAllowed) || fetchSite === 'cross-site') {
+    return res.status(403).json({ error: 'Petición bloqueada por política de origen.' });
+  }
+
+  const expectedToken = (process.env.FAMILY_TOKEN || process.env.VITE_FAMILY_TOKEN || '').trim();
+  if (!isValidToken(req.headers?.['x-family-token'], expectedToken)) {
+    return res.status(401).json({ error: 'Token de acceso inválido o ausente.' });
   }
 
   try {

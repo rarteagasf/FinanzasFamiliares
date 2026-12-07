@@ -4,8 +4,9 @@ import { useShallow } from 'zustand/react/shallow';
 import { Plus, Trash2, Pencil, Calendar, CheckSquare, Square, AlertCircle, Clock, CheckCircle, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import Modal from './ui/Modal';
+import ConfirmDialog from './ui/ConfirmDialog';
 import ExpenseFormModal from './ui/ExpenseFormModal';
-import { parseReminderForExpense, formatCurrency, getLinkInfo } from '../utils';
+import { parseReminderForExpense, formatCurrency, getLinkInfo, getLocalIsoDate } from '../utils';
 
 export default function RemindersView() {
   const {
@@ -48,11 +49,10 @@ export default function RemindersView() {
   });
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: async () => {} });
-  const [confirming, setConfirming] = useState(false);
 
   const [filter, setFilter] = useState('pending');
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalIsoDate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -223,11 +223,11 @@ export default function RemindersView() {
   };
 
   return (
-    <div className="reminders-view" style={{ animation: 'slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }}>
+    <div className="reminders-view">
       <div className="grid-2">
         <div className="card">
           <h2 className="card-title">
-            <CheckCircle size={20} color="var(--primary)" />
+            <CheckCircle size={20} color="var(--primary)" aria-hidden="true" />
             <span>Nuevo Recordatorio</span>
           </h2>
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -259,7 +259,7 @@ export default function RemindersView() {
             </div>
 
             <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '0.5rem' }} disabled={submitting}>
-              <Plus size={18} />
+              <Plus size={18} aria-hidden="true" />
               <span>{submitting ? 'Añadiendo...' : 'Añadir Recordatorio'}</span>
             </button>
           </form>
@@ -299,7 +299,7 @@ export default function RemindersView() {
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem', maxHeight: '450px', paddingRight: '0.25rem' }}>
             {filteredReminders.length === 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flex: 1, color: 'var(--text-muted)', textAlign: 'center', padding: '2rem' }}>
-                <CheckSquare size={36} style={{ strokeWidth: 1.5, marginBottom: '0.75rem', opacity: 0.5 }} />
+                <CheckSquare size={36} aria-hidden="true" style={{ strokeWidth: 1.5, marginBottom: '0.75rem', opacity: 0.5 }} />
                 <p style={{ fontSize: '0.9rem' }}>No hay recordatorios en esta lista.</p>
               </div>
             ) : (
@@ -314,22 +314,23 @@ export default function RemindersView() {
                 let backgroundStyle = 'var(--bg-main)';
                 let dateBadgeBg = 'var(--bg-card)';
                 let dateBadgeColor = 'var(--text-muted)';
-                let dateIcon = <Calendar size={13} />;
+                let dateIcon = <Calendar size={13} aria-hidden="true" />;
 
                 if (isOverdue) {
-                  borderStyle = '1px solid rgba(239, 68, 68, 0.3)';
-                  backgroundStyle = 'rgba(239, 68, 68, 0.03)';
-                  dateBadgeBg = 'rgba(239, 68, 68, 0.1)';
-                  dateBadgeColor = 'var(--danger)';
-                  dateIcon = <AlertCircle size={13} />;
+                  borderStyle = '1px solid var(--badge-x-border)';
+                  backgroundStyle = 'var(--badge-x-bg)';
+                  dateBadgeBg = 'var(--badge-x-bg)';
+                  dateBadgeColor = 'var(--badge-x-text)';
+                  dateIcon = <AlertCircle size={13} aria-hidden="true" />;
                 } else if (isDueToday) {
-                  borderStyle = '1px solid rgba(245, 158, 11, 0.3)';
-                  backgroundStyle = 'rgba(245, 158, 11, 0.03)';
-                  dateBadgeBg = 'rgba(245, 158, 11, 0.1)';
-                  dateBadgeColor = 'var(--warning)';
-                  dateIcon = <Clock size={13} />;
+                  borderStyle = '1px solid rgba(158, 110, 34, 0.35)';
+                  backgroundStyle = 'var(--badge-warning-bg)';
+                  dateBadgeBg = 'var(--badge-warning-bg)';
+                  dateBadgeColor = 'var(--badge-warning-text)';
+                  dateIcon = <Clock size={13} aria-hidden="true" />;
                 } else if (reminder.completado) {
-                  backgroundStyle = 'rgba(16, 185, 129, 0.01)';
+                  borderStyle = '1px solid var(--badge-p-border)';
+                  backgroundStyle = 'var(--badge-p-bg)';
                 }
 
                 return (
@@ -343,30 +344,31 @@ export default function RemindersView() {
                       borderRadius: '10px',
                       background: backgroundStyle,
                       border: borderStyle,
-                      transition: 'all 0.2s ease',
+                      transition: 'background-color 0.2s ease, border-color 0.2s ease',
                       boxShadow: 'var(--shadow-sm)'
                     }}
                   >
                     <button
                       type="button"
+                      className="icon-action-btn"
                       onClick={() => handleToggleComplete(reminder)}
                       style={{
                         background: 'transparent',
                         border: 'none',
                         color: reminder.completado ? 'var(--success)' : 'var(--text-muted)',
                         cursor: 'pointer',
-                        padding: '0.2rem',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
                       }}
                       title={reminder.completado ? 'Marcar como pendiente' : 'Marcar como completado'}
-                      aria-label={reminder.completado ? 'Marcar como pendiente' : 'Marcar como completado'}
+                      aria-label={
+                        reminder.completado
+                          ? `Marcar "${reminder.texto}" como pendiente`
+                          : `Marcar "${reminder.texto}" como completado`
+                      }
                     >
                       {reminder.completado ? (
-                        <CheckSquare size={20} style={{ fill: 'rgba(16, 185, 129, 0.1)' }} />
+                        <CheckSquare size={20} aria-hidden="true" />
                       ) : (
-                        <Square size={20} />
+                        <Square size={20} aria-hidden="true" />
                       )}
                     </button>
 
@@ -413,9 +415,9 @@ export default function RemindersView() {
                           onClick={() => handleStartTransfer(reminder)}
                           style={{
                             padding: '0.35rem 0.55rem',
-                            background: 'rgba(79, 99, 103, 0.12)',
-                            border: '1px solid rgba(79, 99, 103, 0.25)',
-                            color: 'var(--primary-text)',
+                            background: 'var(--primary-container)',
+                            border: '1px solid rgba(79, 99, 103, 0.35)',
+                            color: 'var(--on-primary-container)',
                             borderRadius: '6px',
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -424,42 +426,39 @@ export default function RemindersView() {
                             fontWeight: 600,
                           }}
                           title="Trasladar este recordatorio a un gasto"
+                          aria-label={`Pasar "${reminder.texto}" a gasto`}
                         >
-                          <Receipt size={14} />
+                          <Receipt size={14} aria-hidden="true" />
                           <span className="hide-mobile">Pasar a Gasto</span>
                         </button>
                       )}
 
                       <button
                         type="button"
-                        className="btn"
+                        className="btn icon-action-btn"
                         onClick={() => handleEditClick(reminder)}
                         style={{
-                          padding: '0.35rem',
                           background: 'transparent',
                           color: 'var(--text-muted)',
-                          borderRadius: '6px',
                         }}
                         title="Editar recordatorio"
-                        aria-label="Editar recordatorio"
+                        aria-label={`Editar recordatorio "${reminder.texto}"`}
                       >
-                        <Pencil size={16} />
+                        <Pencil size={16} aria-hidden="true" />
                       </button>
 
                       <button
                         type="button"
-                        className="btn"
+                        className="btn icon-action-btn"
                         onClick={() => handleDelete(reminder.id)}
                         style={{
-                          padding: '0.35rem',
                           background: 'transparent',
                           color: 'var(--text-muted)',
-                          borderRadius: '6px',
                         }}
                         title="Eliminar recordatorio"
-                        aria-label="Eliminar recordatorio"
+                        aria-label={`Eliminar recordatorio "${reminder.texto}"`}
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={16} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -520,33 +519,13 @@ export default function RemindersView() {
         )}
       </Modal>
 
-      <Modal
+      <ConfirmDialog
         isOpen={confirmState.isOpen}
-        onClose={() => !confirming && setConfirmState(prev => ({ ...prev, isOpen: false }))}
-        title={confirmState.title || 'Confirmar Acción'}
-      >
-        <p style={{ marginBottom: '1.5rem', color: 'var(--text-main)' }}>{confirmState.message}</p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-          <button className="btn btn-secondary" disabled={confirming} onClick={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}>
-            Cancelar
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={confirming}
-            onClick={async () => {
-              try {
-                setConfirming(true);
-                await confirmState.onConfirm();
-              } finally {
-                setConfirming(false);
-                setConfirmState(prev => ({ ...prev, isOpen: false }));
-              }
-            }}
-          >
-            {confirming ? 'Procesando...' : 'Confirmar'}
-          </button>
-        </div>
-      </Modal>
+        onClose={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
+        title={confirmState.title}
+        message={confirmState.message}
+        onConfirm={confirmState.onConfirm}
+      />
 
       <ExpenseFormModal
         isOpen={isTransferExpenseModalOpen}

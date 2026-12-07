@@ -7,6 +7,7 @@ import {
   parseNum,
   parseIntNum,
   normalizeDecimalInput,
+  onNumKeyDown,
   formatInputDecimal,
   getLinkInfo,
   setLinkInfo,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react';
 import CurrencyValue from './ui/CurrencyValue';
 import Modal from './ui/Modal';
+import ConfirmDialog from './ui/ConfirmDialog';
 import ExpenseFormModal from './ui/ExpenseFormModal';
 import { toast } from 'sonner';
 
@@ -86,7 +88,6 @@ export default function ExpensesList() {
   const [inlineForm, setInlineForm] = useState({});
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: async () => {} });
-  const [confirming, setConfirming] = useState(false);
 
   const captionId = useId();
   const filterId = useId();
@@ -291,6 +292,12 @@ export default function ExpensesList() {
       return;
     }
 
+    const numericImporte = parseNum(normalizeDecimalInput(inlineForm.importe));
+    if (isNaN(numericImporte) || numericImporte <= 0) {
+      toast.error('Introduce un importe mayor que 0');
+      return;
+    }
+
     let loanId = '';
     let cardId = '';
     let chargeCardId = '';
@@ -312,7 +319,7 @@ export default function ExpensesList() {
     const saveData = {
       dia: Math.min(31, Math.max(1, parseIntNum(inlineForm.dia) || 1)),
       concepto: finalConcept,
-      importe: parseNum(inlineForm.importe),
+      importe: numericImporte,
       entidad: inlineForm.entidad,
       estado: inlineForm.estado,
     };
@@ -507,7 +514,7 @@ export default function ExpensesList() {
         </div>
         <div className="toolbar-actions">
           <button type="button" className="btn btn-secondary" onClick={() => setIsEntityModalOpen(true)}>
-            <Settings size={16} /> Entidades
+            <Settings size={16} aria-hidden="true" /> Entidades
           </button>
           {entities.map(ent => (
             <button
@@ -517,11 +524,11 @@ export default function ExpensesList() {
               onClick={() => handleReset(ent.name)}
               title={`Resetear estado a Pendiente para ${ent.name}`}
             >
-              <RefreshCw size={16} /> Reset {ent.name}
+              <RefreshCw size={16} aria-hidden="true" /> Reset {ent.name}
             </button>
           ))}
           <button type="button" className="btn btn-primary" onClick={() => openExpenseModal()}>
-            <Plus size={16} /> Añadir
+            <Plus size={16} aria-hidden="true" /> Añadir
           </button>
         </div>
       </search>
@@ -534,31 +541,31 @@ export default function ExpensesList() {
             <thead>
               <tr>
                 <th scope="col" aria-sort={sortBy === 'dia' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" className="th-sort-btn" onClick={() => toggleSortColumn('dia', 'Día')}>
+                  <button type="button" className="th-sort-btn" aria-description="Ordenable" onClick={() => toggleSortColumn('dia', 'Día')}>
                     <span>Día</span>
                     {renderSortIcon('dia')}
                   </button>
                 </th>
                 <th scope="col" aria-sort={sortBy === 'concepto' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" className="th-sort-btn" onClick={() => toggleSortColumn('concepto', 'Concepto')}>
+                  <button type="button" className="th-sort-btn" aria-description="Ordenable" onClick={() => toggleSortColumn('concepto', 'Concepto')}>
                     <span>Concepto</span>
                     {renderSortIcon('concepto')}
                   </button>
                 </th>
                 <th scope="col" aria-sort={sortBy === 'importe' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" className="th-sort-btn" onClick={() => toggleSortColumn('importe', 'Importe')}>
+                  <button type="button" className="th-sort-btn" aria-description="Ordenable" onClick={() => toggleSortColumn('importe', 'Importe')}>
                     <span>Importe</span>
                     {renderSortIcon('importe')}
                   </button>
                 </th>
                 <th scope="col" aria-sort={sortBy === 'entidad' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" className="th-sort-btn" onClick={() => toggleSortColumn('entidad', 'Entidad')}>
+                  <button type="button" className="th-sort-btn" aria-description="Ordenable" onClick={() => toggleSortColumn('entidad', 'Entidad')}>
                     <span>Entidad</span>
                     {renderSortIcon('entidad')}
                   </button>
                 </th>
                 <th scope="col" aria-sort={sortBy === 'estado' ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}>
-                  <button type="button" className="th-sort-btn" onClick={() => toggleSortColumn('estado', 'Estado')}>
+                  <button type="button" className="th-sort-btn" aria-description="Ordenable" onClick={() => toggleSortColumn('estado', 'Estado')}>
                     <span>Estado</span>
                     {renderSortIcon('estado')}
                   </button>
@@ -713,6 +720,7 @@ export default function ExpensesList() {
                               value={inlineForm.importe}
                               onChange={e => setInlineForm({ ...inlineForm, importe: normalizeDecimalInput(e.target.value) })}
                               onKeyDown={e => {
+                                onNumKeyDown(e);
                                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) saveInlineEditing();
                                 if (e.key === 'Escape') cancelInlineEditing();
                               }}
@@ -744,11 +752,11 @@ export default function ExpensesList() {
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                              <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} onClick={saveInlineEditing} aria-label="Guardar edición">
-                                <Check size={16} color="var(--success)" />
+                              <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} onClick={saveInlineEditing} aria-label={`Guardar edición de ${inlineForm.concepto || 'gasto'}`}>
+                                <Check size={16} color="var(--success)" aria-hidden="true" />
                               </button>
-                              <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} onClick={cancelInlineEditing} aria-label="Cancelar edición">
-                                <XIcon size={16} color="var(--danger)" />
+                              <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} onClick={cancelInlineEditing} aria-label={`Cancelar edición de ${inlineForm.concepto || 'gasto'}`}>
+                                <XIcon size={16} color="var(--danger)" aria-hidden="true" />
                               </button>
                             </div>
                           </td>
@@ -853,14 +861,14 @@ export default function ExpensesList() {
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                              <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Editar en Ventana" aria-label="Editar gasto" onClick={() => openExpenseModal(expense)}>
-                                <Edit2 size={16} color="var(--text-muted)" />
+                              <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Editar en Ventana" aria-label={`Editar gasto ${linkInfo.concept}`} onClick={() => openExpenseModal(expense)}>
+                                <Edit2 size={16} color="var(--text-muted)" aria-hidden="true" />
                               </button>
-                              <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Duplicar" aria-label="Duplicar gasto" onClick={() => handleDuplicate(expense)}>
-                                <Copy size={16} color="var(--text-muted)" />
+                              <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Duplicar" aria-label={`Duplicar gasto ${linkInfo.concept}`} onClick={() => handleDuplicate(expense)}>
+                                <Copy size={16} color="var(--text-muted)" aria-hidden="true" />
                               </button>
-                              <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Eliminar" aria-label="Eliminar gasto" onClick={() => handleDelete(expense.id)}>
-                                <Trash2 size={16} color="var(--danger)" />
+                              <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Eliminar" aria-label={`Eliminar gasto ${linkInfo.concept}`} onClick={() => handleDelete(expense.id)}>
+                                <Trash2 size={16} color="var(--danger)" aria-hidden="true" />
                               </button>
                             </div>
                           </td>
@@ -891,8 +899,8 @@ export default function ExpensesList() {
           {entities.map(ent => (
             <div key={ent.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem', borderBottom: '1px solid var(--border)' }}>
               <span style={{ fontWeight: 600, color: ent.color }}>{ent.name}</span>
-              <button type="button" className="btn btn-danger" style={{ padding: '0.25rem' }} aria-label={`Eliminar entidad ${ent.name}`} onClick={() => handleDeleteEntity(ent.id)}>
-                <Trash2 size={14} />
+              <button type="button" className="btn btn-danger icon-action-btn" aria-label={`Eliminar entidad ${ent.name}`} onClick={() => handleDeleteEntity(ent.id)}>
+                <Trash2 size={14} aria-hidden="true" />
               </button>
             </div>
           ))}
@@ -903,37 +911,13 @@ export default function ExpensesList() {
         </form>
       </Modal>
 
-      <Modal
+      <ConfirmDialog
         isOpen={confirmState.isOpen}
-        onClose={() => !confirming && setConfirmState(prev => ({ ...prev, isOpen: false }))}
-        title={confirmState.title || 'Confirmar Acción'}
-      >
-        <p style={{ marginBottom: '1.5rem', color: 'var(--text-main)' }}>{confirmState.message}</p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-          <button
-            className="btn btn-secondary"
-            disabled={confirming}
-            onClick={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
-          >
-            Cancelar
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={confirming}
-            onClick={async () => {
-              try {
-                setConfirming(true);
-                await confirmState.onConfirm();
-              } finally {
-                setConfirming(false);
-                setConfirmState(prev => ({ ...prev, isOpen: false }));
-              }
-            }}
-          >
-            {confirming ? 'Procesando...' : 'Confirmar'}
-          </button>
-        </div>
-      </Modal>
+        onClose={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
+        title={confirmState.title}
+        message={confirmState.message}
+        onConfirm={confirmState.onConfirm}
+      />
     </div>
   );
 }

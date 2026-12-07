@@ -1,20 +1,23 @@
-import { useState, useEffect, useMemo, useId } from 'react';
+import { useState, useEffect, useMemo, useId, useRef } from 'react';
 import { useStore, computeDynamicLoans, computeDynamicCards } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import {
   parseNum,
   parseIntNum,
   normalizeDecimalInput,
+  onNumKeyDown,
   formatNumber,
   formatInputDecimal,
   formatShortDate,
   getCardEntity,
   getCardName,
   serializeCardName,
+  getScrollBehavior,
 } from '../utils';
 import { Plus, Edit2, Trash2, Check, X as XIcon } from 'lucide-react';
 import CurrencyValue from './ui/CurrencyValue';
 import Modal from './ui/Modal';
+import ConfirmDialog from './ui/ConfirmDialog';
 import { toast } from 'sonner';
 
 export default function PlanningView() {
@@ -55,7 +58,7 @@ export default function PlanningView() {
       const scrollTimer = setTimeout(() => {
         const el = document.getElementById(`card-row-${targetCardId}`);
         if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.scrollIntoView({ behavior: getScrollBehavior(), block: 'center' });
         }
       }, 100);
 
@@ -103,10 +106,27 @@ export default function PlanningView() {
   const [isCuotaManuallyEdited, setIsCuotaManuallyEdited] = useState(false);
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: async () => {} });
-  const [confirming, setConfirming] = useState(false);
+  const [loanErrors, setLoanErrors] = useState({});
+  const [cardErrors, setCardErrors] = useState({});
 
   const loanModalId = useId();
   const cardModalId = useId();
+  const loansHeadingId = useId();
+  const cardsHeadingId = useId();
+
+  const loanEntidadRef = useRef(null);
+  const loanCapRef = useRef(null);
+  const loanTotRef = useRef(null);
+  const loanCuotasRef = useRef(null);
+  const loanCuotaRef = useRef(null);
+  const loanFaltanRef = useRef(null);
+  const loanPendRef = useRef(null);
+
+  const cardNameRef = useRef(null);
+  const cardCreditoRef = useRef(null);
+  const cardPendRef = useRef(null);
+  const cardDispRef = useRef(null);
+  const cardCuotaRef = useRef(null);
 
   const dynamicLoans = useMemo(() => computeDynamicLoans(loans, expenses), [loans, expenses]);
   const dynamicCards = useMemo(() => computeDynamicCards(cards, expenses), [cards, expenses]);
@@ -123,6 +143,7 @@ export default function PlanningView() {
 
   // --- LOANS ADD ---
   const openLoanModal = () => {
+    setLoanErrors({});
     setLoanForm({
       entidad: '',
       capital_inicial: '',
@@ -140,6 +161,31 @@ export default function PlanningView() {
 
   const saveNewLoan = async (e) => {
     e.preventDefault();
+    const errs = {};
+    if (!loanForm.entidad.trim()) errs.entidad = 'La entidad es obligatoria.';
+    if (loanForm.capital_inicial === '' || parseNum(loanForm.capital_inicial) < 0) errs.capital_inicial = 'Introduce un capital válido.';
+    if (loanForm.total_a_pagar === '' || parseNum(loanForm.total_a_pagar) < 0) errs.total_a_pagar = 'Introduce un total válido.';
+    if (loanForm.cuotas === '' || parseIntNum(loanForm.cuotas) < 1) errs.cuotas = 'Introduce al menos 1 cuota.';
+    if (loanForm.cuota === '' || parseNum(loanForm.cuota) < 0) errs.cuota = 'Introduce una cuota válida.';
+    if (loanForm.faltan === '' || parseIntNum(loanForm.faltan) < 0) errs.faltan = 'Introduce las cuotas restantes.';
+    if (loanForm.pendiente !== '' && parseNum(loanForm.pendiente) < 0) errs.pendiente = 'El capital pendiente no puede ser negativo.';
+
+    if (Object.keys(errs).length > 0) {
+      setLoanErrors(errs);
+      if (errs.entidad) loanEntidadRef.current?.focus();
+      else if (errs.capital_inicial) loanCapRef.current?.focus();
+      else if (errs.total_a_pagar) loanTotRef.current?.focus();
+      else if (errs.cuotas) loanCuotasRef.current?.focus();
+      else if (errs.cuota) loanCuotaRef.current?.focus();
+      else if (errs.faltan) loanFaltanRef.current?.focus();
+      else if (errs.pendiente) loanPendRef.current?.focus();
+      return;
+    }
+
+    const faltanNum = parseIntNum(loanForm.faltan);
+    const cuotaNum = parseNum(loanForm.cuota);
+    const hasManualPendiente = loanForm.pendiente.trim() !== '';
+
     const payload = {
       entidad: loanForm.entidad.trim(),
       capital_inicial: parseNum(loanForm.capital_inicial),
@@ -148,9 +194,9 @@ export default function PlanningView() {
       fecha_final: loanForm.fecha_final || null,
       cuotas: parseIntNum(loanForm.cuotas),
       interes: parseNum(loanForm.interes),
-      cuota: parseNum(loanForm.cuota),
-      faltan: parseIntNum(loanForm.faltan),
-      pendiente: parseNum(loanForm.pendiente),
+      cuota: cuotaNum,
+      faltan: faltanNum,
+      pendiente: hasManualPendiente ? parseNum(loanForm.pendiente) : faltanNum * cuotaNum,
     };
     const res = await addLoan(payload);
     if (res?.savedLocally) toast.info('Préstamo guardado localmente');
@@ -194,7 +240,7 @@ export default function PlanningView() {
 
     if (dynamicLoan && dynamicLoan.isPaidThisMonth) {
       faltanVal = faltanVal + (dynamicLoan.paidCount || 1);
-      pendienteVal = pendienteVal + (dynamicLoan.paidCount || 1) * dynamicLoan.cuota;
+      pendienteVal = pendienteVal + (dynamicLoan.paidAmount || (dynamicLoan.paidCount || 1) * dynamicLoan.cuota);
     }
 
     const saveData = {
@@ -221,6 +267,7 @@ export default function PlanningView() {
 
   // --- CARDS ADD ---
   const openCardModal = () => {
+    setCardErrors({});
     setCardForm({
       tarjeta: '',
       entidad: entities?.[0]?.name || 'CAIXABANK',
@@ -233,6 +280,9 @@ export default function PlanningView() {
   };
 
   const handleNewCardChange = (field, value) => {
+    if (cardErrors[field] || cardErrors.pendiente || cardErrors.disponible) {
+      setCardErrors(prev => ({ ...prev, [field]: '', pendiente: '', disponible: '' }));
+    }
     const cleaned = normalizeDecimalInput(value);
     const numVal = parseNum(cleaned);
     const next = { ...cardForm, [field]: cleaned };
@@ -252,6 +302,23 @@ export default function PlanningView() {
 
   const saveNewCard = async (e) => {
     e.preventDefault();
+    const errs = {};
+    if (!cardForm.tarjeta.trim()) errs.tarjeta = 'El nombre es obligatorio.';
+    if (cardForm.credito === '' || parseNum(cardForm.credito) < 0) errs.credito = 'Introduce un crédito válido.';
+    if (cardForm.pendiente === '' || parseNum(cardForm.pendiente) < 0) errs.pendiente = 'Introduce un pendiente válido.';
+    if (cardForm.disponible === '') errs.disponible = 'Introduce el saldo disponible.';
+    if (cardForm.cuota === '' || parseNum(cardForm.cuota) < 0) errs.cuota = 'Introduce una cuota válida.';
+
+    if (Object.keys(errs).length > 0) {
+      setCardErrors(errs);
+      if (errs.tarjeta) cardNameRef.current?.focus();
+      else if (errs.credito) cardCreditoRef.current?.focus();
+      else if (errs.pendiente) cardPendRef.current?.focus();
+      else if (errs.disponible) cardDispRef.current?.focus();
+      else if (errs.cuota) cardCuotaRef.current?.focus();
+      return;
+    }
+
     const saveForm = {
       tarjeta: serializeCardName(cardForm.tarjeta, cardForm.entidad),
       credito: parseNum(cardForm.credito),
@@ -383,27 +450,28 @@ export default function PlanningView() {
     <div className="planning-view">
       {/* Préstamos */}
       <div className="card" style={{ marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h2 className="card-title" style={{ margin: 0 }}>Préstamos</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <h2 id={loansHeadingId} className="card-title" style={{ margin: 0 }}>Préstamos</h2>
           <button type="button" className="btn btn-primary" onClick={openLoanModal}>
-            <Plus size={16} /> Añadir Préstamo
+            <Plus size={16} aria-hidden="true" /> Añadir Préstamo
           </button>
         </div>
-        <div className="table-container">
+        <div className="table-container" role="region" aria-labelledby={loansHeadingId} tabIndex={0}>
           <table>
+            <caption className="visually-hidden">Lista de préstamos y cuotas pendientes</caption>
             <thead>
               <tr>
-                <th>Entidad</th>
-                <th>Cap. Inicial</th>
-                <th className="hide-tablet">Total a Pagar</th>
-                <th className="hide-tablet">Inicio</th>
-                <th className="hide-tablet">Fin</th>
-                <th>Cuotas</th>
-                <th className="hide-tablet">Interés</th>
-                <th>Cuota</th>
-                <th>Faltan</th>
-                <th>Pendiente</th>
-                <th className="td-actions">Acciones</th>
+                <th scope="col">Entidad</th>
+                <th scope="col">Cap. Inicial</th>
+                <th scope="col">Total a Pagar</th>
+                <th scope="col">Inicio</th>
+                <th scope="col">Fin</th>
+                <th scope="col">Cuotas</th>
+                <th scope="col">Interés</th>
+                <th scope="col">Cuota</th>
+                <th scope="col">Faltan</th>
+                <th scope="col">Pendiente</th>
+                <th scope="col" className="td-actions">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -413,24 +481,28 @@ export default function PlanningView() {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) saveInlineLoan();
                   if (e.key === 'Escape') setEditingLoanId(null);
                 };
+                const onLoanDecKey = (e) => {
+                  onNumKeyDown(e);
+                  onLoanKey(e);
+                };
                 return (
                   <tr key={loan.id} onDoubleClick={() => !isEditing && startLoanEdit(loan)}>
                     {isEditing ? (
                       <>
                         <td><input type="text" aria-label="Entidad del préstamo" className="input" style={{ width: '100%', padding: '0.25rem' }} value={inlineLoanForm.entidad} onChange={e => setInlineLoanForm({ ...inlineLoanForm, entidad: e.target.value })} onKeyDown={onLoanKey} /></td>
-                        <td><input type="text" inputMode="decimal" aria-label="Capital inicial" className="input" style={{ width: '80px', padding: '0.25rem' }} value={inlineLoanForm.capital_inicial} onChange={e => setInlineLoanForm({ ...inlineLoanForm, capital_inicial: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanKey} /></td>
-                        <td className="hide-tablet"><input type="text" inputMode="decimal" aria-label="Total a pagar" className="input" style={{ width: '80px', padding: '0.25rem' }} value={inlineLoanForm.total_a_pagar} onChange={e => setInlineLoanForm({ ...inlineLoanForm, total_a_pagar: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanKey} /></td>
-                        <td className="hide-tablet"><input type="date" aria-label="Fecha inicial" className="input" style={{ width: '110px', padding: '0.25rem' }} value={inlineLoanForm.fecha_inicial || ''} onChange={e => setInlineLoanForm({ ...inlineLoanForm, fecha_inicial: e.target.value })} onKeyDown={onLoanKey} /></td>
-                        <td className="hide-tablet"><input type="date" aria-label="Fecha final" className="input" style={{ width: '110px', padding: '0.25rem' }} value={inlineLoanForm.fecha_final || ''} onChange={e => setInlineLoanForm({ ...inlineLoanForm, fecha_final: e.target.value })} onKeyDown={onLoanKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Capital inicial" className="input" style={{ width: '80px', padding: '0.25rem' }} value={inlineLoanForm.capital_inicial} onChange={e => setInlineLoanForm({ ...inlineLoanForm, capital_inicial: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanDecKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Total a pagar" className="input" style={{ width: '80px', padding: '0.25rem' }} value={inlineLoanForm.total_a_pagar} onChange={e => setInlineLoanForm({ ...inlineLoanForm, total_a_pagar: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanDecKey} /></td>
+                        <td><input type="date" aria-label="Fecha inicial" className="input" style={{ width: '110px', padding: '0.25rem' }} value={inlineLoanForm.fecha_inicial || ''} onChange={e => setInlineLoanForm({ ...inlineLoanForm, fecha_inicial: e.target.value })} onKeyDown={onLoanKey} /></td>
+                        <td><input type="date" aria-label="Fecha final" className="input" style={{ width: '110px', padding: '0.25rem' }} value={inlineLoanForm.fecha_final || ''} onChange={e => setInlineLoanForm({ ...inlineLoanForm, fecha_final: e.target.value })} onKeyDown={onLoanKey} /></td>
                         <td><input type="number" aria-label="Cuotas totales" className="input" style={{ width: '50px', padding: '0.25rem' }} value={inlineLoanForm.cuotas} onChange={e => setInlineLoanForm({ ...inlineLoanForm, cuotas: parseIntNum(e.target.value) })} onWheel={e => e.target.blur()} onKeyDown={onLoanKey} /></td>
-                        <td className="hide-tablet"><input type="text" inputMode="decimal" aria-label="Interés" className="input" style={{ width: '50px', padding: '0.25rem' }} value={inlineLoanForm.interes} onChange={e => setInlineLoanForm({ ...inlineLoanForm, interes: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanKey} /></td>
-                        <td><input type="text" inputMode="decimal" aria-label="Cuota" className="input" style={{ width: '70px', padding: '0.25rem' }} value={inlineLoanForm.cuota} onChange={e => setInlineLoanForm({ ...inlineLoanForm, cuota: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Interés" className="input" style={{ width: '50px', padding: '0.25rem' }} value={inlineLoanForm.interes} onChange={e => setInlineLoanForm({ ...inlineLoanForm, interes: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanDecKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Cuota" className="input" style={{ width: '70px', padding: '0.25rem' }} value={inlineLoanForm.cuota} onChange={e => setInlineLoanForm({ ...inlineLoanForm, cuota: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanDecKey} /></td>
                         <td><input type="number" aria-label="Cuotas que faltan" className="input" style={{ width: '50px', padding: '0.25rem' }} value={inlineLoanForm.faltan} onChange={e => setInlineLoanForm({ ...inlineLoanForm, faltan: parseIntNum(e.target.value) })} onWheel={e => e.target.blur()} onKeyDown={onLoanKey} /></td>
-                        <td><input type="text" inputMode="decimal" aria-label="Pendiente" className="input" style={{ width: '80px', padding: '0.25rem' }} value={inlineLoanForm.pendiente} onChange={e => setInlineLoanForm({ ...inlineLoanForm, pendiente: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Pendiente" className="input" style={{ width: '80px', padding: '0.25rem' }} value={inlineLoanForm.pendiente} onChange={e => setInlineLoanForm({ ...inlineLoanForm, pendiente: normalizeDecimalInput(e.target.value) })} onKeyDown={onLoanDecKey} /></td>
                         <td className="td-actions">
                           <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} onClick={saveInlineLoan} aria-label="Guardar préstamo"><Check size={16} color="var(--success)" /></button>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} onClick={() => setEditingLoanId(null)} aria-label="Cancelar edición de préstamo"><XIcon size={16} color="var(--danger)" /></button>
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} onClick={saveInlineLoan} aria-label={`Guardar préstamo ${loan.entidad}`}><Check size={16} color="var(--success)" aria-hidden="true" /></button>
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} onClick={() => setEditingLoanId(null)} aria-label={`Cancelar edición de ${loan.entidad}`}><XIcon size={16} color="var(--danger)" aria-hidden="true" /></button>
                           </div>
                         </td>
                       </>
@@ -438,21 +510,21 @@ export default function PlanningView() {
                       <>
                         <td className="fw-600">{loan.entidad}</td>
                         <td><CurrencyValue value={loan.capital_inicial} /></td>
-                        <td className="hide-tablet"><CurrencyValue value={loan.total_a_pagar || 0} /></td>
-                        <td className="hide-tablet">{formatShortDate(loan.fecha_inicial)}</td>
-                        <td className="hide-tablet">{formatShortDate(loan.fecha_final)}</td>
+                        <td><CurrencyValue value={loan.total_a_pagar || 0} /></td>
+                        <td>{formatShortDate(loan.fecha_inicial)}</td>
+                        <td>{formatShortDate(loan.fecha_final)}</td>
                         <td>{formatNumber(loan.cuotas)}</td>
-                        <td className="hide-tablet">{formatNumber(loan.interes || 0, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%</td>
+                        <td>{formatNumber(loan.interes || 0, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}%</td>
                         <td><CurrencyValue value={loan.cuota} /></td>
                         <td>{formatNumber(loan.faltan)}</td>
                         <td className="fw-600"><CurrencyValue value={loan.pendiente} /></td>
                         <td className="td-actions">
                           <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Editar préstamo" aria-label={`Editar préstamo ${loan.entidad}`} onClick={() => startLoanEdit(loan)}>
-                              <Edit2 size={16} color="var(--text-muted)" />
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Editar préstamo" aria-label={`Editar préstamo ${loan.entidad}`} onClick={() => startLoanEdit(loan)}>
+                              <Edit2 size={16} color="var(--text-muted)" aria-hidden="true" />
                             </button>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Eliminar préstamo" aria-label={`Eliminar préstamo ${loan.entidad}`} onClick={() => handleLoanDelete(loan.id)}>
-                              <Trash2 size={16} color="var(--danger)" />
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Eliminar préstamo" aria-label={`Eliminar préstamo ${loan.entidad}`} onClick={() => handleLoanDelete(loan.id)}>
+                              <Trash2 size={16} color="var(--danger)" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
@@ -464,11 +536,11 @@ export default function PlanningView() {
               <tr style={{ background: 'var(--table-total-bg)', fontWeight: 700 }}>
                 <td>TOTAL</td>
                 <td><CurrencyValue value={totalPrestamosCapital} /></td>
-                <td className="hide-tablet"><CurrencyValue value={totalPrestamosTotal} /></td>
-                <td className="hide-tablet"></td>
-                <td className="hide-tablet"></td>
+                <td><CurrencyValue value={totalPrestamosTotal} /></td>
                 <td></td>
-                <td className="hide-tablet"></td>
+                <td></td>
+                <td></td>
+                <td></td>
                 <td><CurrencyValue value={totalPrestamosCuota} /></td>
                 <td></td>
                 <td><CurrencyValue value={totalPrestamosPendiente} /></td>
@@ -481,22 +553,23 @@ export default function PlanningView() {
 
       {/* Tarjetas */}
       <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h2 className="card-title" style={{ margin: 0 }}>Tarjetas</h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <h2 id={cardsHeadingId} className="card-title" style={{ margin: 0 }}>Tarjetas</h2>
           <button type="button" className="btn btn-primary" onClick={openCardModal}>
-            <Plus size={16} /> Añadir Tarjeta
+            <Plus size={16} aria-hidden="true" /> Añadir Tarjeta
           </button>
         </div>
-        <div className="table-container">
+        <div className="table-container" role="region" aria-labelledby={cardsHeadingId} tabIndex={0}>
           <table>
+            <caption className="visually-hidden">Lista de tarjetas de crédito y saldos disponibles</caption>
             <thead>
               <tr>
-                <th>Tarjeta</th>
-                <th>Crédito</th>
-                <th>Próx. Recibo (Cuota)</th>
-                <th>Pendiente</th>
-                <th>Disponible</th>
-                <th className="td-actions">Acciones</th>
+                <th scope="col">Tarjeta</th>
+                <th scope="col">Crédito</th>
+                <th scope="col">Próx. Recibo (Cuota)</th>
+                <th scope="col">Pendiente</th>
+                <th scope="col">Disponible</th>
+                <th scope="col" className="td-actions">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -508,6 +581,10 @@ export default function PlanningView() {
                 const onCardKey = (e) => {
                   if (e.key === 'Enter' && !e.nativeEvent.isComposing) saveInlineCard();
                   if (e.key === 'Escape') cancelCardEdit();
+                };
+                const onCardDecKey = (e) => {
+                  onNumKeyDown(e);
+                  onCardKey(e);
                 };
 
                 return (
@@ -541,14 +618,14 @@ export default function PlanningView() {
                             </select>
                           </div>
                         </td>
-                        <td><input type="text" inputMode="decimal" aria-label="Crédito" className="input" style={{ width: '100px', padding: '0.25rem' }} value={inlineCardForm.credito} onChange={e => handleInlineCardChange('credito', e.target.value)} onKeyDown={onCardKey} /></td>
-                        <td><input type="text" inputMode="decimal" aria-label="Próximo recibo" className="input" style={{ width: '100px', padding: '0.25rem' }} value={inlineCardForm.cuota} onChange={e => handleInlineCardChange('cuota', e.target.value)} onKeyDown={onCardKey} /></td>
-                        <td><input type="text" inputMode="decimal" aria-label="Pendiente" className="input" style={{ width: '100px', padding: '0.25rem', color: 'var(--danger)' }} value={inlineCardForm.pendiente} onChange={e => handleInlineCardChange('pendiente', e.target.value)} onKeyDown={onCardKey} /></td>
-                        <td><input type="text" inputMode="decimal" aria-label="Disponible" className="input" style={{ width: '100px', padding: '0.25rem', color: 'var(--success)' }} value={inlineCardForm.disponible} onChange={e => handleInlineCardChange('disponible', e.target.value)} onKeyDown={onCardKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Crédito" className="input" style={{ width: '100px', padding: '0.25rem' }} value={inlineCardForm.credito} onChange={e => handleInlineCardChange('credito', e.target.value)} onKeyDown={onCardDecKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Próximo recibo" className="input" style={{ width: '100px', padding: '0.25rem' }} value={inlineCardForm.cuota} onChange={e => handleInlineCardChange('cuota', e.target.value)} onKeyDown={onCardDecKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Pendiente" className="input" style={{ width: '100px', padding: '0.25rem', color: 'var(--danger)' }} value={inlineCardForm.pendiente} onChange={e => handleInlineCardChange('pendiente', e.target.value)} onKeyDown={onCardDecKey} /></td>
+                        <td><input type="text" inputMode="decimal" aria-label="Disponible" className="input" style={{ width: '100px', padding: '0.25rem', color: 'var(--success)' }} value={inlineCardForm.disponible} onChange={e => handleInlineCardChange('disponible', e.target.value)} onKeyDown={onCardDecKey} /></td>
                         <td className="td-actions">
                           <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} onClick={saveInlineCard} aria-label="Guardar tarjeta"><Check size={16} color="var(--success)" /></button>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} onClick={cancelCardEdit} aria-label="Cancelar edición de tarjeta"><XIcon size={16} color="var(--danger)" /></button>
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} onClick={saveInlineCard} aria-label={`Guardar tarjeta ${cleanName}`}><Check size={16} color="var(--success)" aria-hidden="true" /></button>
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} onClick={cancelCardEdit} aria-label={`Cancelar edición de ${cleanName}`}><XIcon size={16} color="var(--danger)" aria-hidden="true" /></button>
                           </div>
                         </td>
                       </>
@@ -561,7 +638,7 @@ export default function PlanningView() {
                               fontSize: '0.7rem',
                               padding: '0.1rem 0.4rem',
                               borderRadius: '4px',
-                              background: entityName === 'ING' ? 'rgba(179, 91, 55, 0.15)' : 'rgba(54, 78, 85, 0.15)',
+                              background: entityName === 'ING' ? 'var(--ing-bg)' : 'var(--caixabank-bg)',
                               color: entityName === 'ING' ? 'var(--ing)' : 'var(--caixabank)',
                               fontWeight: 500
                             }}>
@@ -575,11 +652,11 @@ export default function PlanningView() {
                         <td style={{ color: 'var(--success)', fontWeight: 600 }}><CurrencyValue value={card.disponible} /></td>
                         <td className="td-actions">
                           <div style={{ display: 'flex', gap: '0.25rem', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Editar tarjeta" aria-label={`Editar tarjeta ${cleanName}`} onClick={() => startCardEdit(card)}>
-                              <Edit2 size={16} color="var(--text-muted)" />
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Editar tarjeta" aria-label={`Editar tarjeta ${cleanName}`} onClick={() => startCardEdit(card)}>
+                              <Edit2 size={16} color="var(--text-muted)" aria-hidden="true" />
                             </button>
-                            <button type="button" className="btn" style={{ padding: '0.25rem', background: 'transparent' }} title="Eliminar tarjeta" aria-label={`Eliminar tarjeta ${cleanName}`} onClick={() => handleCardDelete(card.id)}>
-                              <Trash2 size={16} color="var(--danger)" />
+                            <button type="button" className="btn icon-action-btn" style={{ background: 'transparent' }} title="Eliminar tarjeta" aria-label={`Eliminar tarjeta ${cleanName}`} onClick={() => handleCardDelete(card.id)}>
+                              <Trash2 size={16} color="var(--danger)" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
@@ -603,19 +680,67 @@ export default function PlanningView() {
 
       {/* Modal Nuevo Préstamo */}
       <Modal isOpen={isLoanModalOpen} onClose={() => setIsLoanModalOpen(false)} title="Nuevo Préstamo">
-        <form onSubmit={saveNewLoan}>
+        <form onSubmit={saveNewLoan} noValidate>
           <div className="form-group">
-            <label htmlFor={`${loanModalId}-entidad`}>Entidad / Concepto</label>
-            <input id={`${loanModalId}-entidad`} type="text" className="input" value={loanForm.entidad} onChange={e => setLoanForm({ ...loanForm, entidad: e.target.value })} required />
+            <label htmlFor={`${loanModalId}-entidad`}>Entidad / Concepto *</label>
+            <input
+              ref={loanEntidadRef}
+              id={`${loanModalId}-entidad`}
+              type="text"
+              className="input"
+              value={loanForm.entidad}
+              onChange={e => {
+                if (loanErrors.entidad) setLoanErrors(prev => ({ ...prev, entidad: '' }));
+                setLoanForm({ ...loanForm, entidad: e.target.value });
+              }}
+              aria-invalid={loanErrors.entidad ? 'true' : 'false'}
+              aria-describedby={loanErrors.entidad ? `${loanModalId}-entidad-err` : undefined}
+              required
+            />
+            {loanErrors.entidad && <div id={`${loanModalId}-entidad-err`} className="form-error-msg">{loanErrors.entidad}</div>}
           </div>
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${loanModalId}-cap`}>Capital Inicial</label>
-              <input id={`${loanModalId}-cap`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={loanForm.capital_inicial} onChange={e => setLoanForm({ ...loanForm, capital_inicial: normalizeDecimalInput(e.target.value) })} required />
+              <label htmlFor={`${loanModalId}-cap`}>Capital Inicial *</label>
+              <input
+                ref={loanCapRef}
+                id={`${loanModalId}-cap`}
+                type="text"
+                inputMode="decimal"
+                className="input"
+                placeholder="0,00"
+                value={loanForm.capital_inicial}
+                onChange={e => {
+                  if (loanErrors.capital_inicial) setLoanErrors(prev => ({ ...prev, capital_inicial: '' }));
+                  setLoanForm({ ...loanForm, capital_inicial: normalizeDecimalInput(e.target.value) });
+                }}
+                onKeyDown={onNumKeyDown}
+                aria-invalid={loanErrors.capital_inicial ? 'true' : 'false'}
+                aria-describedby={loanErrors.capital_inicial ? `${loanModalId}-cap-err` : undefined}
+                required
+              />
+              {loanErrors.capital_inicial && <div id={`${loanModalId}-cap-err`} className="form-error-msg">{loanErrors.capital_inicial}</div>}
             </div>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${loanModalId}-tot`}>Total a Pagar</label>
-              <input id={`${loanModalId}-tot`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={loanForm.total_a_pagar} onChange={e => setLoanForm({ ...loanForm, total_a_pagar: normalizeDecimalInput(e.target.value) })} required />
+              <label htmlFor={`${loanModalId}-tot`}>Total a Pagar *</label>
+              <input
+                ref={loanTotRef}
+                id={`${loanModalId}-tot`}
+                type="text"
+                inputMode="decimal"
+                className="input"
+                placeholder="0,00"
+                value={loanForm.total_a_pagar}
+                onChange={e => {
+                  if (loanErrors.total_a_pagar) setLoanErrors(prev => ({ ...prev, total_a_pagar: '' }));
+                  setLoanForm({ ...loanForm, total_a_pagar: normalizeDecimalInput(e.target.value) });
+                }}
+                onKeyDown={onNumKeyDown}
+                aria-invalid={loanErrors.total_a_pagar ? 'true' : 'false'}
+                aria-describedby={loanErrors.total_a_pagar ? `${loanModalId}-tot-err` : undefined}
+                required
+              />
+              {loanErrors.total_a_pagar && <div id={`${loanModalId}-tot-err`} className="form-error-msg">{loanErrors.total_a_pagar}</div>}
             </div>
           </div>
           <div style={{ display: 'flex', gap: '1rem' }}>
@@ -630,27 +755,90 @@ export default function PlanningView() {
           </div>
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${loanModalId}-cuotas`}>Cuotas Totales</label>
-              <input id={`${loanModalId}-cuotas`} type="number" className="input" value={loanForm.cuotas} onChange={e => setLoanForm({ ...loanForm, cuotas: e.target.value })} onWheel={e => e.target.blur()} required />
+              <label htmlFor={`${loanModalId}-cuotas`}>Cuotas Totales *</label>
+              <input
+                ref={loanCuotasRef}
+                id={`${loanModalId}-cuotas`}
+                type="number"
+                className="input"
+                value={loanForm.cuotas}
+                onChange={e => {
+                  if (loanErrors.cuotas) setLoanErrors(prev => ({ ...prev, cuotas: '' }));
+                  setLoanForm({ ...loanForm, cuotas: e.target.value });
+                }}
+                onWheel={e => e.target.blur()}
+                aria-invalid={loanErrors.cuotas ? 'true' : 'false'}
+                aria-describedby={loanErrors.cuotas ? `${loanModalId}-cuotas-err` : undefined}
+                required
+              />
+              {loanErrors.cuotas && <div id={`${loanModalId}-cuotas-err`} className="form-error-msg">{loanErrors.cuotas}</div>}
             </div>
             <div className="form-group" style={{ flex: 1 }}>
               <label htmlFor={`${loanModalId}-int`}>Interés (%)</label>
-              <input id={`${loanModalId}-int`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={loanForm.interes} onChange={e => setLoanForm({ ...loanForm, interes: normalizeDecimalInput(e.target.value) })} required />
+              <input id={`${loanModalId}-int`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={loanForm.interes} onChange={e => setLoanForm({ ...loanForm, interes: normalizeDecimalInput(e.target.value) })} onKeyDown={onNumKeyDown} />
             </div>
           </div>
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${loanModalId}-cuota`}>Cuota Mensual</label>
-              <input id={`${loanModalId}-cuota`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={loanForm.cuota} onChange={e => setLoanForm({ ...loanForm, cuota: normalizeDecimalInput(e.target.value) })} required />
+              <label htmlFor={`${loanModalId}-cuota`}>Cuota Mensual *</label>
+              <input
+                ref={loanCuotaRef}
+                id={`${loanModalId}-cuota`}
+                type="text"
+                inputMode="decimal"
+                className="input"
+                placeholder="0,00"
+                value={loanForm.cuota}
+                onChange={e => {
+                  if (loanErrors.cuota) setLoanErrors(prev => ({ ...prev, cuota: '' }));
+                  setLoanForm({ ...loanForm, cuota: normalizeDecimalInput(e.target.value) });
+                }}
+                onKeyDown={onNumKeyDown}
+                aria-invalid={loanErrors.cuota ? 'true' : 'false'}
+                aria-describedby={loanErrors.cuota ? `${loanModalId}-cuota-err` : undefined}
+                required
+              />
+              {loanErrors.cuota && <div id={`${loanModalId}-cuota-err`} className="form-error-msg">{loanErrors.cuota}</div>}
             </div>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${loanModalId}-faltan`}>Faltan</label>
-              <input id={`${loanModalId}-faltan`} type="number" className="input" value={loanForm.faltan} onChange={e => setLoanForm({ ...loanForm, faltan: e.target.value })} onWheel={e => e.target.blur()} required />
+              <label htmlFor={`${loanModalId}-faltan`}>Faltan *</label>
+              <input
+                ref={loanFaltanRef}
+                id={`${loanModalId}-faltan`}
+                type="number"
+                className="input"
+                value={loanForm.faltan}
+                onChange={e => {
+                  if (loanErrors.faltan) setLoanErrors(prev => ({ ...prev, faltan: '' }));
+                  setLoanForm({ ...loanForm, faltan: e.target.value });
+                }}
+                onWheel={e => e.target.blur()}
+                aria-invalid={loanErrors.faltan ? 'true' : 'false'}
+                aria-describedby={loanErrors.faltan ? `${loanModalId}-faltan-err` : undefined}
+                required
+              />
+              {loanErrors.faltan && <div id={`${loanModalId}-faltan-err`} className="form-error-msg">{loanErrors.faltan}</div>}
             </div>
           </div>
           <div className="form-group">
             <label htmlFor={`${loanModalId}-pend`}>Capital Pendiente</label>
-            <input id={`${loanModalId}-pend`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={loanForm.pendiente} onChange={e => setLoanForm({ ...loanForm, pendiente: normalizeDecimalInput(e.target.value) })} required />
+            <input
+              ref={loanPendRef}
+              id={`${loanModalId}-pend`}
+              type="text"
+              inputMode="decimal"
+              className="input"
+              placeholder="Automático (Faltan × Cuota) si se deja vacío"
+              value={loanForm.pendiente}
+              onChange={e => {
+                if (loanErrors.pendiente) setLoanErrors(prev => ({ ...prev, pendiente: '' }));
+                setLoanForm({ ...loanForm, pendiente: normalizeDecimalInput(e.target.value) });
+              }}
+              onKeyDown={onNumKeyDown}
+              aria-invalid={loanErrors.pendiente ? 'true' : 'false'}
+              aria-describedby={loanErrors.pendiente ? `${loanModalId}-pend-err` : undefined}
+            />
+            {loanErrors.pendiente && <div id={`${loanModalId}-pend-err`} className="form-error-msg">{loanErrors.pendiente}</div>}
           </div>
           <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '1rem' }}>Crear Préstamo</button>
         </form>
@@ -658,11 +846,25 @@ export default function PlanningView() {
 
       {/* Modal Nueva Tarjeta */}
       <Modal isOpen={isCardModalOpen} onClose={() => setIsCardModalOpen(false)} title="Nueva Tarjeta">
-        <form onSubmit={saveNewCard}>
+        <form onSubmit={saveNewCard} noValidate>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px', gap: '0.75rem' }}>
             <div className="form-group">
-              <label htmlFor={`${cardModalId}-name`}>Nombre Tarjeta</label>
-              <input id={`${cardModalId}-name`} type="text" className="input" value={cardForm.tarjeta} onChange={e => setCardForm({ ...cardForm, tarjeta: e.target.value })} required />
+              <label htmlFor={`${cardModalId}-name`}>Nombre Tarjeta *</label>
+              <input
+                ref={cardNameRef}
+                id={`${cardModalId}-name`}
+                type="text"
+                className="input"
+                value={cardForm.tarjeta}
+                onChange={e => {
+                  if (cardErrors.tarjeta) setCardErrors(prev => ({ ...prev, tarjeta: '' }));
+                  setCardForm({ ...cardForm, tarjeta: e.target.value });
+                }}
+                aria-invalid={cardErrors.tarjeta ? 'true' : 'false'}
+                aria-describedby={cardErrors.tarjeta ? `${cardModalId}-name-err` : undefined}
+                required
+              />
+              {cardErrors.tarjeta && <div id={`${cardModalId}-name-err`} className="form-error-msg">{cardErrors.tarjeta}</div>}
             </div>
             <div className="form-group">
               <label htmlFor={`${cardModalId}-entidad`}>Entidad</label>
@@ -672,55 +874,90 @@ export default function PlanningView() {
             </div>
           </div>
           <div className="form-group">
-            <label htmlFor={`${cardModalId}-credito`}>Crédito Total</label>
-            <input id={`${cardModalId}-credito`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={cardForm.credito} onChange={e => handleNewCardChange('credito', e.target.value)} required />
+            <label htmlFor={`${cardModalId}-credito`}>Crédito Total *</label>
+            <input
+              ref={cardCreditoRef}
+              id={`${cardModalId}-credito`}
+              type="text"
+              inputMode="decimal"
+              className="input"
+              placeholder="0,00"
+              value={cardForm.credito}
+              onChange={e => handleNewCardChange('credito', e.target.value)}
+              onKeyDown={onNumKeyDown}
+              aria-invalid={cardErrors.credito ? 'true' : 'false'}
+              aria-describedby={cardErrors.credito ? `${cardModalId}-credito-err` : undefined}
+              required
+            />
+            {cardErrors.credito && <div id={`${cardModalId}-credito-err`} className="form-error-msg">{cardErrors.credito}</div>}
           </div>
           <div style={{ display: 'flex', gap: '1rem' }}>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${cardModalId}-pend`}>Pendiente (Ocupado)</label>
-              <input id={`${cardModalId}-pend`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={cardForm.pendiente} onChange={e => handleNewCardChange('pendiente', e.target.value)} required />
+              <label htmlFor={`${cardModalId}-pend`}>Pendiente (Ocupado) *</label>
+              <input
+                ref={cardPendRef}
+                id={`${cardModalId}-pend`}
+                type="text"
+                inputMode="decimal"
+                className="input"
+                placeholder="0,00"
+                value={cardForm.pendiente}
+                onChange={e => handleNewCardChange('pendiente', e.target.value)}
+                onKeyDown={onNumKeyDown}
+                aria-invalid={cardErrors.pendiente ? 'true' : 'false'}
+                aria-describedby={cardErrors.pendiente ? `${cardModalId}-pend-err` : undefined}
+                required
+              />
+              {cardErrors.pendiente && <div id={`${cardModalId}-pend-err`} className="form-error-msg">{cardErrors.pendiente}</div>}
             </div>
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor={`${cardModalId}-disp`}>Disponible</label>
-              <input id={`${cardModalId}-disp`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={cardForm.disponible} onChange={e => handleNewCardChange('disponible', e.target.value)} required />
+              <label htmlFor={`${cardModalId}-disp`}>Disponible *</label>
+              <input
+                ref={cardDispRef}
+                id={`${cardModalId}-disp`}
+                type="text"
+                inputMode="decimal"
+                className="input"
+                placeholder="0,00"
+                value={cardForm.disponible}
+                onChange={e => handleNewCardChange('disponible', e.target.value)}
+                onKeyDown={onNumKeyDown}
+                aria-invalid={cardErrors.disponible ? 'true' : 'false'}
+                aria-describedby={cardErrors.disponible ? `${cardModalId}-disp-err` : undefined}
+                required
+              />
+              {cardErrors.disponible && <div id={`${cardModalId}-disp-err`} className="form-error-msg">{cardErrors.disponible}</div>}
             </div>
           </div>
           <div className="form-group">
-            <label htmlFor={`${cardModalId}-cuota`}>Próximo Recibo (Cuota)</label>
-            <input id={`${cardModalId}-cuota`} type="text" inputMode="decimal" className="input" placeholder="0,00" value={cardForm.cuota} onChange={e => handleNewCardChange('cuota', e.target.value)} required />
+            <label htmlFor={`${cardModalId}-cuota`}>Próximo Recibo (Cuota) *</label>
+            <input
+              ref={cardCuotaRef}
+              id={`${cardModalId}-cuota`}
+              type="text"
+              inputMode="decimal"
+              className="input"
+              placeholder="0,00"
+              value={cardForm.cuota}
+              onChange={e => handleNewCardChange('cuota', e.target.value)}
+              onKeyDown={onNumKeyDown}
+              aria-invalid={cardErrors.cuota ? 'true' : 'false'}
+              aria-describedby={cardErrors.cuota ? `${cardModalId}-cuota-err` : undefined}
+              required
+            />
+            {cardErrors.cuota && <div id={`${cardModalId}-cuota-err`} className="form-error-msg">{cardErrors.cuota}</div>}
           </div>
           <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: '1rem' }}>Crear Tarjeta</button>
         </form>
       </Modal>
 
-      {/* Modal Confirmación Genérico */}
-      <Modal
+      <ConfirmDialog
         isOpen={confirmState.isOpen}
-        onClose={() => !confirming && setConfirmState(prev => ({ ...prev, isOpen: false }))}
-        title={confirmState.title || 'Confirmar Acción'}
-      >
-        <p style={{ marginBottom: '1.5rem', color: 'var(--text-main)' }}>{confirmState.message}</p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-          <button className="btn btn-secondary" disabled={confirming} onClick={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}>
-            Cancelar
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={confirming}
-            onClick={async () => {
-              try {
-                setConfirming(true);
-                await confirmState.onConfirm();
-              } finally {
-                setConfirming(false);
-                setConfirmState(prev => ({ ...prev, isOpen: false }));
-              }
-            }}
-          >
-            {confirming ? 'Procesando...' : 'Confirmar'}
-          </button>
-        </div>
-      </Modal>
+        onClose={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
+        title={confirmState.title}
+        message={confirmState.message}
+        onConfirm={confirmState.onConfirm}
+      />
     </div>
   );
 }

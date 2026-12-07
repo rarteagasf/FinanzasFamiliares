@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useId } from 'react';
 import { useStore, computeDynamicCards, computeUnlistedCardReceipts } from '../store/useStore';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowDownCircle, Pencil, Check, Trash2, ExternalLink, PieChart } from 'lucide-react';
@@ -7,6 +7,7 @@ import {
   formatCurrency,
   formatInputDecimal,
   normalizeDecimalInput,
+  onNumKeyDown,
   parseNum,
   getLinkInfo,
   setLinkInfo,
@@ -14,7 +15,7 @@ import {
   getCardEntity,
 } from '../utils';
 import CurrencyValue from './ui/CurrencyValue';
-import Modal from './ui/Modal';
+import ConfirmDialog from './ui/ConfirmDialog';
 import ExpenseFormModal from './ui/ExpenseFormModal';
 import { toast } from 'sonner';
 
@@ -53,7 +54,8 @@ export default function Dashboard() {
   const [editingExpense, setEditingExpense] = useState(null);
 
   const [confirmState, setConfirmState] = useState({ isOpen: false, title: '', message: '', onConfirm: async () => {} });
-  const [confirming, setConfirming] = useState(false);
+  const cardsCaptionId = useId();
+  const pendingSectionId = useId();
 
   const handleMarkAsPaid = (expense) => {
     if (expense.isCardReceipt) {
@@ -296,14 +298,8 @@ export default function Dashboard() {
                     value={editValue}
                     autoFocus
                     onChange={e => setEditValue(normalizeDecimalInput(e.target.value))}
-                    onBlur={() => {
-                      if (skipBlurRef.current) {
-                        skipBlurRef.current = false;
-                        return;
-                      }
-                      commitInlineBalance(key);
-                    }}
                     onKeyDown={e => {
+                      onNumKeyDown(e);
                       if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                         skipBlurRef.current = true;
                         commitInlineBalance(key);
@@ -311,6 +307,13 @@ export default function Dashboard() {
                         skipBlurRef.current = true;
                         setEditingAccount(null);
                       }
+                    }}
+                    onBlur={() => {
+                      if (skipBlurRef.current) {
+                        skipBlurRef.current = false;
+                        return;
+                      }
+                      commitInlineBalance(key);
                     }}
                   />
                 ) : (
@@ -336,7 +339,7 @@ export default function Dashboard() {
                     title="Editar saldo"
                   >
                     <CurrencyValue value={balances[key] || 0} />
-                    <Pencil size={12} style={{ opacity: 0.45 }} />
+                    <Pencil size={12} aria-hidden="true" style={{ opacity: 0.55 }} />
                   </button>
                 )}
               </div>
@@ -345,7 +348,7 @@ export default function Dashboard() {
         </div>
 
         <div className="card">
-          <h2 className="card-title"><ArrowDownCircle size={24} color="var(--danger)" /> Gastos Pendientes</h2>
+          <h2 className="card-title"><ArrowDownCircle size={24} color="var(--danger)" aria-hidden="true" /> Gastos Pendientes</h2>
           <div style={{ color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Total Pendiente</div>
           <div style={{ fontSize: '2rem', fontWeight: '700', color: 'var(--danger)', marginBottom: '1.5rem' }}>
             <CurrencyValue value={totalGastosPendientes} />
@@ -388,53 +391,52 @@ export default function Dashboard() {
       </div>
 
       <div className="card" style={{ marginBottom: '2rem' }}>
-        <h2 className="card-title">Próximos Recibos Tarjetas</h2>
-        <div className="table-container">
+        <h2 className="card-title" id={cardsCaptionId}>Próximos Recibos Tarjetas</h2>
+        <div className="table-container" role="region" aria-labelledby={cardsCaptionId} tabIndex={0}>
           <table>
+            <caption className="visually-hidden">Resumen de próximos recibos y saldo disponible de tarjetas</caption>
             <thead>
               <tr>
-                <th>Tarjeta</th>
-                <th>Próx. Recibo</th>
-                <th>Pendiente</th>
-                <th>Disponible</th>
+                <th scope="col">Tarjeta</th>
+                <th scope="col">Próx. Recibo</th>
+                <th scope="col">Pendiente</th>
+                <th scope="col">Disponible</th>
               </tr>
             </thead>
             <tbody>
-              {dynamicCards.map(card => (
-                <tr
-                  key={card.id}
-                  onClick={() => navigateToCard(card.id)}
-                  className="clickable-row"
-                  title={`Ver detalle de ${getCardName(card)} en Planificación`}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      navigateToCard(card.id);
-                    }
-                  }}
-                >
-                  <td style={{ fontWeight: 600 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                      <span>{getCardName(card)}</span>
-                      <span style={{
-                        fontSize: '0.7rem',
-                        padding: '0.1rem 0.35rem',
-                        borderRadius: '4px',
-                        background: getCardEntity(card) === 'ING' ? 'rgba(179, 91, 55, 0.12)' : 'rgba(54, 78, 85, 0.12)',
-                        color: getCardEntity(card) === 'ING' ? 'var(--ing)' : 'var(--caixabank)',
-                        fontWeight: 600
-                      }}>
-                        {getCardEntity(card)}
-                      </span>
-                    </div>
-                  </td>
-                  <td><CurrencyValue value={card.cuota} /></td>
-                  <td style={{ color: 'var(--danger)' }}><CurrencyValue value={Math.abs(card.pendiente)} /></td>
-                  <td style={{ color: 'var(--success)', fontWeight: 600 }}><CurrencyValue value={card.disponible} /></td>
-                </tr>
-              ))}
+              {dynamicCards.map(card => {
+                const cardName = getCardName(card);
+                const cardEntity = getCardEntity(card);
+                return (
+                  <tr key={card.id} className="clickable-row">
+                    <td style={{ fontWeight: 600 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="table-card-btn"
+                          onClick={() => navigateToCard(card.id)}
+                          title={`Ver detalle de ${cardName} en Planificación`}
+                        >
+                          {cardName}
+                        </button>
+                        <span style={{
+                          fontSize: '0.7rem',
+                          padding: '0.1rem 0.35rem',
+                          borderRadius: '4px',
+                          background: cardEntity === 'ING' ? 'var(--ing-bg)' : 'var(--caixabank-bg)',
+                          color: cardEntity === 'ING' ? 'var(--ing)' : 'var(--caixabank)',
+                          fontWeight: 600
+                        }}>
+                          {cardEntity}
+                        </span>
+                      </div>
+                    </td>
+                    <td><CurrencyValue value={card.cuota} /></td>
+                    <td style={{ color: 'var(--danger)' }}><CurrencyValue value={Math.abs(card.pendiente)} /></td>
+                    <td style={{ color: 'var(--success)', fontWeight: 600 }}><CurrencyValue value={card.disponible} /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -444,7 +446,7 @@ export default function Dashboard() {
         <div className="card" style={{ marginBottom: '2rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <h2 className="card-title" style={{ margin: 0 }}>
-              <PieChart size={22} color="var(--primary)" />
+              <PieChart size={22} color="var(--primary)" aria-hidden="true" />
               <span>Desglose por Categoría</span>
             </h2>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -476,165 +478,155 @@ export default function Dashboard() {
       )}
 
       <div className="card">
-        <h2 className="card-title"><ArrowDownCircle size={24} color="var(--danger)" /> Desglose Pendientes</h2>
+        <h2 className="card-title"><ArrowDownCircle size={24} color="var(--danger)" aria-hidden="true" /> Desglose Pendientes</h2>
 
         {activeGroups.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', padding: '1rem 0' }}>No hay gastos pendientes.</div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem' }}>
-            {activeGroups.map(([entidadName, lista]) => {
+            {activeGroups.map(([entidadName, lista], groupIdx) => {
               const entidadColor = entities.find(e => e.name === entidadName)?.color || 'var(--text-main)';
               const totalEntidad = lista.reduce((sum, item) => sum + item.importe, 0);
+              const groupHeadingId = `${pendingSectionId}-${groupIdx}`;
 
               return (
                 <div key={entidadName} style={{ background: 'var(--bg-main)', borderRadius: '8px', padding: '1rem', border: `1px solid ${entidadColor}30` }}>
-                  <h3 style={{ margin: '0 0 1rem 0', color: entidadColor, fontSize: '1.1rem', display: 'flex', justifyContent: 'space-between' }}>
-                    {entidadName}
+                  <h3 id={groupHeadingId} style={{ margin: '0 0 1rem 0', color: entidadColor, fontSize: '1.1rem', display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{entidadName}</span>
                     <CurrencyValue value={totalEntidad} />
                   </h3>
-                  <div className="table-container" style={{ margin: 0 }}>
+                  <div className="table-container" role="region" aria-labelledby={groupHeadingId} tabIndex={0} style={{ margin: 0 }}>
                     <table style={{ fontSize: '0.875rem' }}>
+                      <caption className="visually-hidden">Gastos pendientes de {entidadName}</caption>
                       <thead>
                         <tr>
-                          <th style={{ width: '40px', padding: '0.5rem' }}>Día</th>
-                          <th style={{ padding: '0.5rem' }}>Concepto</th>
-                          <th style={{ textAlign: 'right', padding: '0.5rem' }}>Importe</th>
-                          <th style={{ textAlign: 'center', width: '100px', padding: '0.5rem' }}>Acciones</th>
+                          <th scope="col" style={{ width: '40px', padding: '0.5rem' }}>Día</th>
+                          <th scope="col" style={{ padding: '0.5rem' }}>Concepto</th>
+                          <th scope="col" style={{ textAlign: 'right', padding: '0.5rem' }}>Importe</th>
+                          <th scope="col" style={{ textAlign: 'center', width: '110px', padding: '0.5rem' }}>Acciones</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {lista.map(expense => (
-                          <tr key={expense.id}>
-                            <td style={{ padding: '0.5rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                              {expense.isCardReceipt ? (
-                                <span style={{
-                                  fontSize: '0.68rem',
-                                  padding: '0.1rem 0.35rem',
-                                  borderRadius: '4px',
-                                  background: 'rgba(59, 130, 246, 0.12)',
-                                  color: 'var(--primary)',
-                                  fontWeight: 600
-                                }}>
-                                  Tarj.
-                                </span>
-                              ) : expense.isFromPreviousMonth ? (
-                                `${expense.dia} (Mes Ant.)`
-                              ) : (
-                                expense.dia
-                              )}
-                            </td>
-                            <td style={{ padding: '0.5rem' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                <span>{getLinkInfo(expense.concepto).concept}</span>
-                                {expense.isCardReceipt && (
-                                  <button
-                                    type="button"
-                                    style={{
-                                      background: 'transparent',
-                                      border: 'none',
-                                      padding: 0,
-                                      cursor: 'pointer',
-                                      fontSize: '0.72rem',
-                                      color: 'var(--text-muted)',
-                                      textDecoration: 'underline'
-                                    }}
-                                    onClick={() => navigateToCard(expense.cardId)}
-                                    title="Ver tarjeta en Planificación"
-                                  >
-                                    (Ver Tarjeta)
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                            <td style={{ padding: '0.5rem', textAlign: 'right', color: 'var(--danger)', fontWeight: 600 }}>
-                              <CurrencyValue value={expense.importe} />
-                            </td>
-                            <td style={{ padding: '0.5rem', textAlign: 'center' }}>
-                              <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
-                                <button
-                                  type="button"
-                                  className="btn"
-                                  style={{
-                                    padding: '0.25rem',
-                                    background: 'var(--badge-p-bg)',
-                                    color: 'var(--success)',
-                                    borderRadius: '6px',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center'
-                                  }}
-                                  title={expense.isCardReceipt ? 'Registrar recibo como Pagado' : 'Marcar como Pagado'}
-                                  aria-label={expense.isCardReceipt ? 'Registrar recibo como Pagado' : 'Marcar como Pagado'}
-                                  onClick={() => handleMarkAsPaid(expense)}
-                                >
-                                  <Check size={14} />
-                                </button>
+                        {lista.map(expense => {
+                          const cleanConcept = getLinkInfo(expense.concepto).concept;
+                          return (
+                            <tr key={expense.id}>
+                              <td style={{ padding: '0.5rem', fontWeight: 600, color: 'var(--text-muted)' }}>
                                 {expense.isCardReceipt ? (
-                                  <button
-                                    type="button"
-                                    className="btn"
-                                    style={{
-                                      padding: '0.25rem',
-                                      background: 'rgba(255,255,255,0.05)',
-                                      color: 'var(--text-muted)',
-                                      border: '1px solid var(--border)',
-                                      borderRadius: '6px',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center'
-                                    }}
-                                    title="Gestionar tarjeta en Planificación"
-                                    aria-label="Gestionar tarjeta en Planificación"
-                                    onClick={() => navigateToCard(expense.cardId)}
-                                  >
-                                    <ExternalLink size={14} />
-                                  </button>
+                                  <span style={{
+                                    fontSize: '0.68rem',
+                                    padding: '0.1rem 0.35rem',
+                                    borderRadius: '4px',
+                                    background: 'var(--primary-container)',
+                                    color: 'var(--on-primary-container)',
+                                    fontWeight: 600
+                                  }}>
+                                    Tarj.
+                                  </span>
+                                ) : expense.isFromPreviousMonth ? (
+                                  `${expense.dia} (Mes Ant.)`
                                 ) : (
-                                  <>
+                                  expense.dia
+                                )}
+                              </td>
+                              <td style={{ padding: '0.5rem' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                  <span>{cleanConcept}</span>
+                                  {expense.isCardReceipt && (
                                     <button
                                       type="button"
-                                      className="btn"
                                       style={{
-                                        padding: '0.25rem',
-                                        background: 'rgba(255,255,255,0.05)',
+                                        background: 'transparent',
+                                        border: 'none',
+                                        padding: 0,
+                                        cursor: 'pointer',
+                                        fontSize: '0.72rem',
+                                        color: 'var(--text-muted)',
+                                        textDecoration: 'underline'
+                                      }}
+                                      onClick={() => navigateToCard(expense.cardId)}
+                                      title="Ver tarjeta en Planificación"
+                                    >
+                                      (Ver Tarjeta)
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                              <td style={{ padding: '0.5rem', textAlign: 'right', color: 'var(--danger)', fontWeight: 600 }}>
+                                <CurrencyValue value={expense.importe} />
+                              </td>
+                              <td style={{ padding: '0.5rem', textAlign: 'center' }}>
+                                <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    className="btn icon-action-btn"
+                                    style={{
+                                      background: 'var(--badge-p-bg)',
+                                      color: 'var(--badge-p-text)',
+                                      border: '1px solid var(--badge-p-border)',
+                                    }}
+                                    title={expense.isCardReceipt ? 'Registrar recibo como Pagado' : 'Marcar como Pagado'}
+                                    aria-label={
+                                      expense.isCardReceipt
+                                        ? `Registrar recibo ${cleanConcept} como pagado`
+                                        : `Marcar ${cleanConcept} como pagado`
+                                    }
+                                    onClick={() => handleMarkAsPaid(expense)}
+                                  >
+                                    <Check size={14} aria-hidden="true" />
+                                  </button>
+                                  {expense.isCardReceipt ? (
+                                    <button
+                                      type="button"
+                                      className="btn icon-action-btn"
+                                      style={{
+                                        background: 'var(--bg-card)',
                                         color: 'var(--text-muted)',
                                         border: '1px solid var(--border)',
-                                        borderRadius: '6px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center'
                                       }}
-                                      title="Editar gasto"
-                                      aria-label="Editar gasto"
-                                      onClick={() => openExpenseModal(expense)}
+                                      title="Gestionar tarjeta en Planificación"
+                                      aria-label={`Gestionar tarjeta ${cleanConcept} en Planificación`}
+                                      onClick={() => navigateToCard(expense.cardId)}
                                     >
-                                      <Pencil size={14} />
+                                      <ExternalLink size={14} aria-hidden="true" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      className="btn"
-                                      style={{
-                                        padding: '0.25rem',
-                                        background: 'rgba(239, 68, 68, 0.1)',
-                                        color: 'var(--danger)',
-                                        border: '1px solid rgba(239, 68, 68, 0.2)',
-                                        borderRadius: '6px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center'
-                                      }}
-                                      title="Eliminar gasto"
-                                      aria-label="Eliminar gasto"
-                                      onClick={() => handleDeleteExpense(expense)}
-                                    >
-                                      <Trash2 size={14} />
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="btn icon-action-btn"
+                                        style={{
+                                          background: 'var(--bg-card)',
+                                          color: 'var(--text-muted)',
+                                          border: '1px solid var(--border)',
+                                        }}
+                                        title="Editar gasto"
+                                        aria-label={`Editar gasto ${cleanConcept}`}
+                                        onClick={() => openExpenseModal(expense)}
+                                      >
+                                        <Pencil size={14} aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn icon-action-btn"
+                                        style={{
+                                          background: 'var(--btn-danger-bg)',
+                                          color: 'var(--danger)',
+                                          border: '1px solid var(--btn-danger-border)',
+                                        }}
+                                        title="Eliminar gasto"
+                                        aria-label={`Eliminar gasto ${cleanConcept}`}
+                                        onClick={() => handleDeleteExpense(expense)}
+                                      >
+                                        <Trash2 size={14} aria-hidden="true" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -656,37 +648,13 @@ export default function Dashboard() {
         title="Editar Gasto"
       />
 
-      <Modal
+      <ConfirmDialog
         isOpen={confirmState.isOpen}
-        onClose={() => !confirming && setConfirmState(prev => ({ ...prev, isOpen: false }))}
-        title={confirmState.title || 'Confirmar Acción'}
-      >
-        <p style={{ marginBottom: '1.5rem', color: 'var(--text-main)' }}>{confirmState.message}</p>
-        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-          <button
-            className="btn btn-secondary"
-            disabled={confirming}
-            onClick={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
-          >
-            Cancelar
-          </button>
-          <button
-            className="btn btn-primary"
-            disabled={confirming}
-            onClick={async () => {
-              try {
-                setConfirming(true);
-                await confirmState.onConfirm();
-              } finally {
-                setConfirming(false);
-                setConfirmState(prev => ({ ...prev, isOpen: false }));
-              }
-            }}
-          >
-            {confirming ? 'Procesando...' : 'Confirmar'}
-          </button>
-        </div>
-      </Modal>
+        onClose={() => setConfirmState(prev => ({ ...prev, isOpen: false }))}
+        title={confirmState.title}
+        message={confirmState.message}
+        onConfirm={confirmState.onConfirm}
+      />
     </div>
   );
 }
