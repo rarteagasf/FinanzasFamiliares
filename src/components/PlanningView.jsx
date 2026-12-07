@@ -414,6 +414,7 @@ export default function PlanningView() {
   };
 
   const saveInlineCard = async () => {
+    const rawCard = cards.find(c => c.id === editingCardId);
     const dynamicCard = dynamicCards.find(c => c.id === editingCardId);
     const creditoVal = parseNum(inlineCardForm.credito);
     let pendienteVal = Math.abs(parseNum(inlineCardForm.pendiente));
@@ -423,7 +424,8 @@ export default function PlanningView() {
     if (dynamicCard) {
       pendienteVal = Math.max(0, pendienteVal + (dynamicCard.paidAmount || 0) - (dynamicCard.chargedAmount || 0));
       disponibleVal = creditoVal - pendienteVal;
-      cuotaVal = Math.max(0, cuotaVal - (dynamicCard.chargedToReceiptAmount || 0));
+      const appliedPaidToCuota = Math.min(dynamicCard.paidAmount || 0, Number(rawCard?.cuota) || 0);
+      cuotaVal = Math.max(0, cuotaVal + appliedPaidToCuota - (dynamicCard.chargedToReceiptAmount || 0));
     }
 
     const saveForm = {

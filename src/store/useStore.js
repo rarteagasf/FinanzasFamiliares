@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createClient } from '@supabase/supabase-js';
-import { getLinkInfo, getInputInfo, getCardEntity, getCardName, safeUuid } from '../utils';
+import { getLinkInfo, getInputInfo, getCardEntity, getCardName, isEndOfMonthPaymentCard, safeUuid } from '../utils';
 import initialData from '../data/initialData.json';
 
 const normalizeString = (str) => {
@@ -86,7 +86,9 @@ export function computeDynamicLoans(loans = [], expenses = []) {
 
 export function computeDynamicCards(cards = [], expenses = []) {
   return (cards || []).map(card => {
+    const cardIdStr = String(card.id);
     let paidAmount = 0;
+    let pendingReceiptAmount = 0;
     let chargedAmount = 0;
     let chargedToReceiptAmount = 0;
 
@@ -94,7 +96,7 @@ export function computeDynamicCards(cards = [], expenses = []) {
       const meta = getLinkInfo(e.concepto);
       const amount = Number(e.importe) || 0;
 
-      if (meta.chargeCardId === card.id) {
+      if (meta.chargeCardId && String(meta.chargeCardId) === cardIdStr) {
         if (e.estado !== '-') {
           chargedAmount += amount;
           if (!meta.chargeRevolving) {
@@ -104,12 +106,16 @@ export function computeDynamicCards(cards = [], expenses = []) {
         continue;
       }
 
-      if (e.estado === 'P') {
+      if (e.estado === 'P' || e.estado === 'X') {
         const matchesReceipt =
-          meta.cardId === card.id ||
+          (meta.cardId && String(meta.cardId) === cardIdStr) ||
           (!meta.chargeCardId && !meta.cardId && !meta.loanId && isCardMatching(meta.concept, null, card));
         if (matchesReceipt) {
-          paidAmount += amount;
+          if (e.estado === 'P') {
+            paidAmount += amount;
+          } else {
+            pendingReceiptAmount += amount;
+          }
         }
       }
     }
@@ -118,17 +124,20 @@ export function computeDynamicCards(cards = [], expenses = []) {
     const baseCuota = Number(card.cuota) || 0;
     const credito = Number(card.credito) || 0;
 
+    const baseUnpaidCuota = Math.max(0, baseCuota - paidAmount);
     const nextPendiente = Math.max(0, basePendiente + chargedAmount - paidAmount);
-    const nextDisponible = credito - nextPendiente;
-    const nextCuota = Math.min(baseCuota + chargedToReceiptAmount, nextPendiente);
+    const effectivePendiente = Math.max(nextPendiente, pendingReceiptAmount);
+    const nextDisponible = credito - effectivePendiente;
+    const nextCuota = Math.min(Math.max(baseUnpaidCuota, pendingReceiptAmount) + chargedToReceiptAmount, effectivePendiente);
 
     return {
       ...card,
       cuota: nextCuota,
-      pendiente: nextPendiente,
+      pendiente: effectivePendiente,
       disponible: nextDisponible,
       isPaidThisMonth: paidAmount > 0,
       paidAmount,
+      pendingReceiptAmount,
       chargedAmount,
       chargedToReceiptAmount,
     };
@@ -139,15 +148,16 @@ export function computeUnlistedCardReceipts(cards = [], expenses = []) {
   const dynamicCards = computeDynamicCards(cards, expenses);
   return dynamicCards
     .map(card => {
+      const cardIdStr = String(card.id);
       const cuota = card.cuota || 0;
       if (cuota <= 0) return null;
 
       const alreadyCovered = (expenses || [])
         .filter(e => {
-          if (e.estado !== 'X' && e.estado !== 'P') return false;
+          if (e.estado !== 'X') return false;
           const meta = getLinkInfo(e.concepto);
           if (meta.chargeCardId || meta.loanId) return false;
-          return meta.cardId === card.id || (!meta.cardId && isCardMatching(meta.concept, null, card));
+          return (meta.cardId && String(meta.cardId) === cardIdStr) || (!meta.cardId && isCardMatching(meta.concept, null, card));
         })
         .reduce((sum, e) => sum + (Number(e.importe) || 0), 0);
 
@@ -687,6 +697,8 @@ export const useStore = create((set, get) => ({
       ...cleanUpdates
     } = updates;
 
+    const prevPendingExp = (get().prevPendingExpenses || []).find(e => e.id === id);
+
     set(state => {
       const nextExpenses = state.expenses.map(e => e.id === id ? { ...e, ...cleanUpdates } : e);
       const nextPrev = (state.prevPendingExpenses || []).map(e => e.id === id ? { ...e, ...cleanUpdates } : e);
@@ -694,8 +706,65 @@ export const useStore = create((set, get) => ({
       return { expenses: nextExpenses, prevPendingExpenses: nextPrev, dataVersion: state.dataVersion + 1 };
     });
 
+    const syncPrevPendingAdjustment = async () => {
+      if (!prevPendingExp) return;
+      const prevStatus = prevPendingExp.estado;
+      const nextStatus = cleanUpdates.estado;
+      if (!nextStatus || prevStatus === nextStatus) return;
+      if (!((prevStatus === 'X' && nextStatus === 'P') || (prevStatus === 'P' && nextStatus === 'X'))) return;
+
+      const meta = getLinkInfo(cleanUpdates.concepto ?? prevPendingExp.concepto);
+      const amount = Number(cleanUpdates.importe ?? prevPendingExp.importe) || 0;
+      if (meta.chargeCardId) return;
+
+      if (!meta.loanId) {
+        const resolvedCard = get().cards.find(c =>
+          meta.cardId ? String(meta.cardId) === String(c.id) : isCardMatching(meta.concept, null, c)
+        );
+        if (resolvedCard) {
+          const delta = nextStatus === 'P' ? -amount : amount;
+          const nextPendiente = Math.max(0, (resolvedCard.pendiente || 0) + delta);
+          const nextDisponible = (resolvedCard.credito || 0) - nextPendiente;
+          const nextCuota = isEndOfMonthPaymentCard(resolvedCard)
+            ? Math.min(Math.max(0, (resolvedCard.cuota || 0) + delta), nextPendiente)
+            : Math.min(resolvedCard.cuota || 0, nextPendiente);
+          await get().updateCard(resolvedCard.id, {
+            pendiente: nextPendiente,
+            disponible: nextDisponible,
+            cuota: nextCuota,
+          });
+          return;
+        }
+      }
+
+      if (!meta.cardId) {
+        const resolvedLoan = get().loans.find(l => isLoanMatching(meta.concept, meta.loanId, l));
+        if (resolvedLoan) {
+          const hasStoredPendiente =
+            resolvedLoan.pendiente !== null &&
+            resolvedLoan.pendiente !== undefined &&
+            resolvedLoan.pendiente !== '' &&
+            !isNaN(Number(resolvedLoan.pendiente));
+          const basePendiente = hasStoredPendiente
+            ? Number(resolvedLoan.pendiente)
+            : (resolvedLoan.faltan || 0) * (resolvedLoan.cuota || 0);
+          const stepAmount = amount || Number(resolvedLoan.cuota) || 0;
+          if (nextStatus === 'P') {
+            const nextFaltan = Math.max(0, (resolvedLoan.faltan || 0) - 1);
+            const nextPendiente = nextFaltan === 0 ? 0 : Math.max(0, basePendiente - stepAmount);
+            await get().updateLoan(resolvedLoan.id, { faltan: nextFaltan, pendiente: nextPendiente });
+          } else {
+            const nextFaltan = (resolvedLoan.faltan || 0) + 1;
+            const nextPendiente = basePendiente + stepAmount;
+            await get().updateLoan(resolvedLoan.id, { faltan: nextFaltan, pendiente: nextPendiente });
+          }
+        }
+      }
+    };
+
     try {
       const { error } = await supabase.from('expenses').update(cleanUpdates).eq('id', id);
+      await syncPrevPendingAdjustment();
       if (error) {
         const pendingSyncCount = enqueueSyncOperation({ table: 'expenses', op: 'update', recordId: id, payload: cleanUpdates });
         set({ pendingSyncCount, isOffline: true });
@@ -703,6 +772,7 @@ export const useStore = create((set, get) => ({
       }
       return { success: true };
     } catch (err) {
+      await syncPrevPendingAdjustment();
       const pendingSyncCount = enqueueSyncOperation({ table: 'expenses', op: 'update', recordId: id, payload: cleanUpdates });
       set({ pendingSyncCount, isOffline: true });
       return { error: err, savedLocally: true };
@@ -1318,7 +1388,9 @@ export const useStore = create((set, get) => ({
           if (paidAmount > 0 || chargedAmount > 0) {
             const nextPendiente = Math.max(0, (card.pendiente || 0) + chargedAmount - paidAmount);
             const nextDisponible = (card.credito || 0) - nextPendiente;
-            const nextCuota = Math.min((card.cuota || 0) + chargedReceiptAmount, nextPendiente);
+            const nextCuota = isEndOfMonthPaymentCard(card)
+              ? Math.min(Math.max(0, (card.cuota || 0) - paidAmount) + chargedReceiptAmount, nextPendiente)
+              : Math.min((card.cuota || 0) + chargedReceiptAmount, nextPendiente);
             const { error: cardUpdateError } = await supabase
               .from('cards')
               .update({ pendiente: nextPendiente, disponible: nextDisponible, cuota: nextCuota })

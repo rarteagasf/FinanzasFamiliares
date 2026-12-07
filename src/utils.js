@@ -322,8 +322,7 @@ export function isEndOfMonthPaymentCard(card) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
-  if (cleanName.includes('credito')) return false;
-  return cleanName.includes('contado') || (card.pendiente || 0) === 0 || cleanName.includes('visa');
+  return !/(credito|revolving|aplaz)/.test(cleanName);
 }
 
 export function getInputInfo(target) {

@@ -578,7 +578,9 @@ function ExpenseFormContent({
             <span>Incluir en el próximo recibo del mes (pago a fin de mes)</span>
           </label>
           <p className="form-hint">
-            Suma al saldo dispuesto de la tarjeta sin restarlo hoy dos veces de tu cuenta bancaria.
+            {formData.includeInNextReceipt
+              ? 'Suma al próximo recibo y a la deuda pendiente de la tarjeta sin restarlo hoy de tu cuenta bancaria.'
+              : 'Suma a la deuda pendiente (pago aplazado) sin añadirlo al próximo recibo ni restarlo hoy de tu cuenta bancaria.'}
           </p>
         </div>
       )}
@@ -608,7 +610,7 @@ function ExpenseFormContent({
               <div id={`${baseId}-assoc-err`} className="form-error-msg">{errors.association}</div>
             )}
             <p className="form-hint">
-              Al marcarlo como «Pagado», descontará este importe de la deuda pendiente de la tarjeta.
+              En estado «Pendiente» figura en Próximos Recibos; al marcarlo como «Pagado» descuenta este importe de la deuda pendiente y del recibo.
             </p>
           </div>
         </div>
